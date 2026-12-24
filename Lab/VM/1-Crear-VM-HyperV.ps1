@@ -72,32 +72,154 @@ if ($existing) {
   exit 0
 }
 
-Write-Step 'Buscando ISO de Windows 11'
-if (-not $IsoPath -or -not (Test-Path $IsoPath)) {
-  $candidates = @()
-  foreach ($dir in @("$env:USERPROFILE\Downloads", "$env:USERPROFILE\Desktop", 'C:\ISO', $ScriptDir)) {
-    if (Test-Path $dir) {
-      $candidates += Get-ChildItem $dir -Filter '*.iso' -ErrorAction SilentlyContinue |
-        Where-Object { $_.Length -gt 3GB } | Sort-Object LastWriteTime -Descending
+Write-Step 'ISO oficial de Windows 11 (descarga automática)'
+# Descarga automática desde el conector oficial de Microsoft que usa su
+# página software-download (mismo flujo público que documenta Fido; código
+# propio, sin copiar Fido). La ISO se cachea en C:\Lab\ISO y la descarga
+# se reanuda con curl --continue-at. Solo si Microsoft bloquea el flujo
+# se pide elegir una ISO manual.
+$IsoCacheDir = 'C:\Lab\ISO'
+New-Item -ItemType Directory -Force -Path $IsoCacheDir | Out-Null
+
+function Get-MicrosoftIsoLink {
+  $ua = 'Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26100; en-US) PowerShell/7.5.0'
+  $profile = '606624d44113'
+  $orgId = 'y6jn8c31'
+  $instanceId = '560dc9f3-1aa5-4a2f-b63c-9e18f8d0e175'
+  $referer = 'https://www.microsoft.com/software-download/windows11'
+  # IDs de edición multi-edición x64 conocidos, de más nuevo a más viejo.
+  # Si Microsoft rota el catálogo, se prueba el siguiente.
+  $editionIds = @(3813, 3321, 3262)
+  $lastError = $null
+  foreach ($editionId in $editionIds) {
+    foreach ($attempt in 1..3) {
+      try {
+        $session = [guid]::NewGuid().ToString()
+        $webSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $common = @{ UserAgent = $ua; WebSession = $webSession; UseBasicParsing = $true; TimeoutSec = 60 }
+        try {
+          Invoke-WebRequest @common -MaximumRedirection 0 -ErrorAction SilentlyContinue `
+            -Uri "https://vlscppe.microsoft.com/tags?org_id=$orgId&session_id=$session" | Out-Null
+        } catch { }
+        $mdtJs = (Invoke-WebRequest @common `
+          -Uri "https://ov-df.microsoft.com/mdt.js?instanceId=$instanceId&PageId=si&session_id=$session").Content
+        if ($mdtJs -notmatch '[?&]w=([A-F0-9]+)') { throw 'ov-df sin parámetro w' }
+        $w = $Matches[1]
+        if ($mdtJs -notmatch 'rticks="?\+?(\d+)') { throw 'ov-df sin rticks' }
+        $rticks = $Matches[1]
+        $mdt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        try {
+          Invoke-WebRequest @common -MaximumRedirection 0 -ErrorAction SilentlyContinue `
+            -Uri "https://ov-df.microsoft.com/?session_id=$session&CustomerId=$instanceId&PageId=si&w=$w&mdt=$mdt&rticks=$rticks" | Out-Null
+        } catch { }
+        $api = 'https://www.microsoft.com/software-download-connector/api'
+        $headers = @{ Referer = $referer }
+        $skuUrl = "$api/getskuinformationbyproductedition?profile=$profile&productEditionId=$editionId&SKU=undefined&friendlyFileName=undefined&Locale=en-US&sessionID=$session"
+        $skuData = Invoke-RestMethod @common -Headers $headers -Uri $skuUrl
+        if ($skuData.Errors) { throw "Conector Microsoft: $($skuData.Errors[0].Value)" }
+        $sku = $skuData.Skus | Where-Object { $_.Language -eq 'Spanish' } | Select-Object -First 1
+        if (-not $sku) { $sku = $skuData.Skus | Where-Object { $_.Language -like 'Spanish*' } | Select-Object -First 1 }
+        if (-not $sku) { throw "Sin SKU en español para edición $editionId" }
+        $linkUrl = "$api/GetProductDownloadLinksBySku?profile=$profile&productEditionId=undefined&SKU=$($sku.Id)&friendlyFileName=undefined&Locale=en-US&sessionID=$session"
+        $linkData = Invoke-RestMethod @common -Headers $headers -Uri $linkUrl
+        if ($linkData.Errors) { throw "Conector Microsoft: $($linkData.Errors[0].Value)" }
+        # DownloadType 1 = x64
+        $option = $linkData.ProductDownloadOptions | Where-Object { $_.DownloadType -eq 1 } | Select-Object -First 1
+        if (-not $option -or -not $option.Uri) { throw "Sin enlace x64 para edición $editionId" }
+        $uri = [uri]$option.Uri
+        if ($uri.Scheme -ne 'https' -or $uri.Host -notlike '*.microsoft.com') {
+          throw "Enlace fuera de Microsoft: $($uri.Host)"
+        }
+        $hash = $null
+        foreach ($prop in @('Sha256','SHA256','Hash','Sha1','SHA1')) {
+          if ($option.PSObject.Properties.Name -contains $prop -and $option.$prop) { $hash = $option.$prop; break }
+        }
+        return [pscustomobject]@{
+          Url = $option.Uri
+          FileName = [IO.Path]::GetFileName($uri.AbsolutePath)
+          EditionId = $editionId
+          ExpectedHash = $hash
+        }
+      } catch {
+        $lastError = $_
+        Write-Warning "Intento $attempt edición $editionId falló: $($_.Exception.Message)"
+        Start-Sleep -Seconds (5 * $attempt)
+      }
     }
   }
-  if ($candidates.Count -gt 0) {
-    Write-Host "ISO encontrada: $($candidates[0].FullName)"
-    $answer = Read-Host '¿Usar esta ISO? [S/N]'
-    if ($answer -match '^[sS]') { $IsoPath = $candidates[0].FullName }
+  throw "Microsoft no entregó enlace ISO automático. Último error: $($lastError.Exception.Message)"
+}
+
+function Save-MicrosoftIso {
+  param([Parameter(Mandatory)]$Link)
+  $dest = Join-Path $IsoCacheDir $Link.FileName
+  $part = "$dest.part"
+  if ((Test-Path $dest) -and (Get-Item $dest).Length -gt 3GB) {
+    Write-Host "ISO ya en caché: $dest"
+    return $dest
+  }
+  $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+  if (-not $curl) { throw 'curl.exe no disponible para descargar/reanudar la ISO.' }
+  # Tamaño esperado por HEAD si el CDN lo ofrece.
+  $expectedSize = $null
+  try {
+    $head = & curl.exe -sI -L --max-redirs 5 $Link.Url
+    $lengths = $head | Select-String -Pattern '^Content-Length:\s*(\d+)' |
+      ForEach-Object { [int64]$_.Matches[0].Groups[1].Value }
+    if ($lengths) { $expectedSize = ($lengths | Measure-Object -Maximum).Maximum }
+  } catch { }
+  if ($expectedSize) { Write-Host ("Tamaño ISO: {0:N2} GB" -f ($expectedSize / 1GB)) }
+  Write-Host "Descargando ISO oficial a $part (reanudable)..."
+  & curl.exe --location --fail --continue-at - --retry 5 --retry-delay 10 `
+    --progress-bar --output $part $Link.Url
+  if ($LASTEXITCODE -ne 0) { throw "curl terminó con código $LASTEXITCODE. El parcial queda en $part para reanudar." }
+  $size = (Get-Item $part).Length
+  if ($size -lt 3GB) { throw "ISO descargada demasiado pequeña ($size bytes)." }
+  if ($expectedSize -and $size -ne $expectedSize) {
+    throw "Tamaño ISO no coincide: $size frente a $expectedSize. Parcial conservado para reanudar."
+  }
+  if ($Link.ExpectedHash) {
+    $algo = if ($Link.ExpectedHash.Length -ge 64) { 'SHA256' } else { 'SHA1' }
+    $actual = (Get-FileHash $part -Algorithm $algo).Hash
+    if ($actual -ine $Link.ExpectedHash) { throw "Hash $algo de la ISO no coincide. No se usa." }
+    Write-Host "Hash $algo verificado contra el conector Microsoft." -ForegroundColor Green
+  }
+  Move-Item $part $dest -Force
+  $sha256 = (Get-FileHash $dest -Algorithm SHA256).Hash
+  Set-Content -Path "$dest.sha256" -Value "$sha256  $($Link.FileName)" -Encoding ascii
+  Write-Host "ISO descargada y cacheada: $dest" -ForegroundColor Green
+  Write-Host "SHA256 local: $sha256"
+  return $dest
+}
+
+if (-not $IsoPath -or -not (Test-Path $IsoPath)) {
+  $cached = Get-ChildItem $IsoCacheDir -Filter '*.iso' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Length -gt 3GB } | Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+  if ($cached) {
+    $IsoPath = $cached.FullName
+    Write-Host "ISO en caché: $IsoPath"
   }
 }
 if (-not $IsoPath -or -not (Test-Path $IsoPath)) {
-  Write-Host 'No hay ISO localizada. Se abre la página oficial de Microsoft para descargar la ISO de Windows 11.'
-  Write-Host 'Descárgala (x64, idioma español) y luego elige el archivo en el selector.'
-  Start-Process 'https://www.microsoft.com/es-es/software-download/windows11'
-  Add-Type -AssemblyName System.Windows.Forms
-  $dialog = New-Object System.Windows.Forms.OpenFileDialog
-  $dialog.Title = 'Selecciona la ISO oficial de Windows 11'
-  $dialog.Filter = 'ISO (*.iso)|*.iso'
-  $dialog.InitialDirectory = "$env:USERPROFILE\Downloads"
-  if ($dialog.ShowDialog() -ne 'OK') { throw 'Sin ISO no se puede crear la VM. Vuelve a lanzar el script cuando la tengas.' }
-  $IsoPath = $dialog.FileName
+  try {
+    $link = Get-MicrosoftIsoLink
+    Write-Host "Enlace oficial Microsoft obtenido (edición $($link.EditionId)): $($link.FileName)"
+    $IsoPath = Save-MicrosoftIso -Link $link
+  } catch {
+    Write-Warning "Descarga automática ISO falló: $($_.Exception.Message)"
+    Write-Host 'Fallback manual: se abre la página oficial de Microsoft y el selector de ISO.'
+    Start-Process 'https://www.microsoft.com/es-es/software-download/windows11'
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Title = 'Selecciona la ISO oficial de Windows 11'
+    $dialog.Filter = 'ISO (*.iso)|*.iso'
+    $dialog.InitialDirectory = $IsoCacheDir
+    if ($dialog.ShowDialog() -ne 'OK') {
+      throw "Sin ISO no se puede crear la VM. Reintenta más tarde: la descarga automática puede estar limitada temporalmente por Microsoft."
+    }
+    $IsoPath = $dialog.FileName
+  }
 }
 if ((Get-Item $IsoPath).Length -lt 3GB) { throw "La ISO parece incompleta: $IsoPath" }
 Write-Host "ISO: $IsoPath"

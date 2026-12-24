@@ -11,8 +11,11 @@ PASOS MINIMOS
    - Si Hyper-V no esta activado, te ofrece activarlo (requiere reiniciar
      y volver a lanzar). Necesitas Windows Pro/Enterprise/Education.
    - Si ya existe una VM ZeroDeploy-Lab, NO la borra: te ofrece abrirla.
-   - Busca tu ISO de Windows 11 en Descargas/Escritorio. Si no hay, abre
-     la pagina oficial de Microsoft para descargarla y luego la eliges.
+   - ISO automatica: si no hay ISO en cache C:\Lab\ISO, descarga la ISO
+     oficial de Windows 11 x64 en espanol desde Microsoft (conector de su
+     pagina software-download), con reanudacion curl, verificacion de
+     tamano/hash si Microsoft lo publica y SHA256 local guardado junto a
+     la ISO. Solo si Microsoft bloquea el flujo se pide ISO manual.
    - Crea VM Gen2: 4 vCPU, 12 GB RAM, 100 GB VHDX dinamico, Secure Boot,
      TPM virtual, red Default/externa y carpeta C:\ZeroDeployLabVM\LabShare.
 3. Instala Windows 11 en la VM con cuenta local de laboratorio.
@@ -56,3 +59,12 @@ Hyper-V no pasa pendrives USB como VMware/VirtualBox. Para pruebas USB
 reales: o se crea el USB desde el host con serie confirmada, o se usa
 VMware/VirtualBox con USB passthrough, o PC de laboratorio. La VM Hyper-V
 vale para compilar, ADK/WinPE, descarga ESD y dry-run.
+
+LICENCIA WINDOWS EN LA VM
+-------------------------
+La ISO oficial es medio de instalacion, no licencia gratuita. La VM de
+laboratorio necesita licencia valida de Windows 11 (clave, licencia
+digital elegible o evaluacion Enterprise si aplica) para uso continuado.
+Sin activar, Windows limita personalizacion y puede mostrar avisos; no
+uses claves de terceros ni activadores. Para pruebas cortas, instala sin
+clave eligiendo edicion Pro y activa con tu licencia cuando corresponda.
