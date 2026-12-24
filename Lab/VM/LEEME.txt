@@ -1,0 +1,58 @@
+ZeroDeploy - Laboratorio en VM (para Teo)
+========================================
+
+Objetivo: una VM Windows en tu PC para que Muse pruebe en Windows real
+(compilar, ADK/WinPE, descarga ESD, USB) sin tocar tu PC principal.
+
+PASOS MINIMOS
+-------------
+1. Descomprime el ZIP en una carpeta local, por ejemplo C:\ZeroDeployLabKit
+2. Doble clic en CREAR-LAB.cmd y acepta UAC.
+   - Si Hyper-V no esta activado, te ofrece activarlo (requiere reiniciar
+     y volver a lanzar). Necesitas Windows Pro/Enterprise/Education.
+   - Si ya existe una VM ZeroDeploy-Lab, NO la borra: te ofrece abrirla.
+   - Busca tu ISO de Windows 11 en Descargas/Escritorio. Si no hay, abre
+     la pagina oficial de Microsoft para descargarla y luego la eliges.
+   - Crea VM Gen2: 4 vCPU, 12 GB RAM, 100 GB VHDX dinamico, Secure Boot,
+     TPM virtual, red Default/externa y carpeta C:\ZeroDeployLabVM\LabShare.
+3. Instala Windows 11 en la VM con cuenta local de laboratorio.
+   No uses tu cuenta personal ni datos de empresa.
+4. Cuando veas el escritorio en la VM, vuelve a la ventana del script y
+   pulsa Enter: copia 2-Preparar-Dentro-VM.ps1 al escritorio de la VM y
+   crea checkpoint 01-Windows-instalado.
+5. Dentro de la VM: clic derecho en 2-Preparar-Dentro-VM.ps1 ->
+   Ejecutar con PowerShell. Acepta UAC.
+   - Crea usuario limitado lab (te pide contrasena, no se guarda).
+   - Instala Git, .NET 8 SDK, PowerShell 7, Python, Node y OpenCode.
+   - Instala ADK + WinPE desde Microsoft si faltan (firma verificada).
+     Si ya estan, no desinstala nada.
+   - Clona el repo privado en C:\Lab\ZeroDeploy pidiendo login de GitHub
+     en el navegador de la VM. Nunca pases contrasena/token por chat.
+6. Runner: el script abre GitHub y una PowerShell en C:\Lab\runner.
+   En GitHub: New self-hosted runner -> Windows x64. Pega en esa
+   PowerShell los comandos temporales que da GitHub y anade la etiqueta
+   zerodeploy-lab. El token no se guarda en archivos.
+7. Haz checkpoint/snapshot de la VM.
+8. Di a Muse: runner listo.
+
+SEGURIDAD
+---------
+- Runner y OpenCode solo dentro de la VM, nunca en tu PC principal.
+- Usuario lab sin administrador para el dia a dia.
+- Nada destructivo sin serie del pendrive + confirmacion + tu OK.
+- Sin secretos en repo, logs ni chat. Sin datos personales/empresa.
+- Coste 0 EUR: GitHub Free + runner en tu VM.
+
+SI NO TIENES HYPER-V
+--------------------
+VMware Workstation Player o VirtualBox: VM Windows 11 UEFI, 4 vCPU,
+12 GB RAM, 100 GB disco dinamico, TPM 2.0/Secure Boot si la version lo
+permite, red NAT/puente y USB passthrough. Instala Windows, copia dentro
+2-Preparar-Dentro-VM.ps1, ejecutalo y haz snapshot.
+
+USB EN HYPER-V
+--------------
+Hyper-V no pasa pendrives USB como VMware/VirtualBox. Para pruebas USB
+reales: o se crea el USB desde el host con serie confirmada, o se usa
+VMware/VirtualBox con USB passthrough, o PC de laboratorio. La VM Hyper-V
+vale para compilar, ADK/WinPE, descarga ESD y dry-run.
