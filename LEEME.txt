@@ -1,4 +1,4 @@
-﻿ZeroDeploy Builder 5.2.6
+ZeroDeploy Builder 5.2.7
 ========================
 
 ZeroDeploy crea USB de despliegue de Windows para talleres, tecnicos y
@@ -41,7 +41,7 @@ DETALLES Y SOPORTE
 
 SI EL ADK/WINPE YA ESTABA INSTALADO
 -----------------------------------
-No desinstales nada. La 5.2.6 detecta el ADK y el complemento WinPE
+No desinstales nada. La 5.2.7 detecta el ADK y el complemento WinPE
 aunque esten en una ruta personalizada o en carpetas distintas, y los
 usa tal cual. Si falta un componente, "Instalar desde Microsoft" lo
 instala o repara en la raiz detectada y verifica los archivos reales
@@ -50,7 +50,7 @@ prerrequisitos estan completos.
 
 SI LA CREACION DEL USB SE DETUVO DESCARGANDO WINDOWS
 -----------------------------------------------------
-No desinstales nada y no formatees el pendrive a mano. La 5.2.6 descarga
+No desinstales nada y no formatees el pendrive a mano. La 5.2.7 descarga
 la ESD como OSDCloud: curl.exe sobre la URL http de
 dl.delivery.mp.microsoft.com (ese CDN no sirve la ESD por HTTPS; forzar
 HTTPS era el fallo de la 5.2.5), reanudando el parcial con Range y
@@ -61,3 +61,17 @@ que la imagen esta descargada y verificada.
 
 Si la descarga falla, envia a soporte las lineas [3/3], HEAD, curl.exe
 y el error final del Registro de actividad (host, HTTP y excepcion).
+
+
+CLAVE DE LA CUENTA LOCAL (5.2.7)
+-------------------------------
+Ya no hay clave aleatoria que se pueda perder ni clave conocida por
+defecto. En "1 - Marca y dominio" elige la cuenta local:
+- Taller: define tu clave de tecnico (se guarda cifrada con DPAPI en
+  este equipo, ligada al perfil; nunca se exporta) o genera una
+  temporal y confirma que la has copiado antes de crear el USB.
+- Proveedor/usuario final: siempre temporal distinta por USB, con
+  cambio obligatorio en el primer inicio de sesion.
+La pantalla final de WinPE muestra la temporal una vez y no deja
+reiniciar hasta marcar "He guardado la clave en un lugar seguro"
+(en consola: escribe CLAVE GUARDADA antes de REINICIAR).

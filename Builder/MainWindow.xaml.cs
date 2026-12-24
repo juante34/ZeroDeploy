@@ -38,6 +38,19 @@ public partial class MainWindow : Window
     // Backup: evita que los eventos de los controles pisen el resumen
     // mientras se cargan desde configuración/perfil.
     private bool _loadingBackupControls;
+
+    // Cuenta local del equipo desplegado. _localAccount es solo la
+    // configuración deseada (usuario/modo/cambio obligatorio): viaja en
+    // perfil/autoguardado/exportación sin clave. La clave definida por
+    // el técnico vive en memoria y cifrada con DPAPI en este equipo
+    // (LocalAccountSecretStore, ligada al profileId); la temporal
+    // generada vive solo en memoria, exige confirmación de copia y se
+    // borra tras crear el USB. Ninguna va en claro a JSON alguno.
+    private LocalAccountConfig _localAccount = new();
+    private string? _technicianPassword;
+    private string? _generatedPassword;
+    private bool _generatedPasswordConfirmed;
+    private bool _loadingLocalAccountControls;
     // False hasta terminar InitializeComponent: los Checked/TextChanged
     // declarados en XAML se disparan mientras se crea el árbol visual y
     // todavía no existen los controles posteriores (causa del fallo v5.2.1).
@@ -234,6 +247,10 @@ public partial class MainWindow : Window
 
         LoadUsbProfileControls();
         LoadBackupControls();
+        // La cuenta local no vive en apps.json (que viaja al USB): su
+        // configuración se restaura del autoguardado/perfil y su clave
+        // definida, si existe, del almacén DPAPI de este equipo.
+        LoadLocalAccountControls(new LocalAccountConfig(), "last-session");
         ApplyPlanUi();
         RefreshDesktopFiles();
         Log("Configuración cargada correctamente.");
@@ -1034,6 +1051,9 @@ public partial class MainWindow : Window
             ChkUsbMaxInstallations.IsChecked = true;
             if (string.IsNullOrWhiteSpace(TxtUsbMaxInstallations.Text)) TxtUsbMaxInstallations.Text = "10";
         }
+        // Proveedor/usuario fuerzan cuenta local temporal + cambio
+        // obligatorio; se refleja al momento en el paso 1.
+        UpdateLocalAccountUi();
         UpdateUsbProfileSummary();
     }
 
@@ -1140,7 +1160,7 @@ public partial class MainWindow : Window
             var excludedText = excluded > 0
                 ? $" {excluded} app(s) personalizada(s) quedan fuera (sin la función custom-apps en tu plan)."
                 : string.Empty;
-            UsbProfileSummaryText.Text = $"Plan {PlanLabel}. {UsbModeLabel(mode)}. {appsText} {limitText}{excludedText} {BackupSummaryLine()} El perfil irá firmado y WinPE rechazará cambios no autorizados.";
+            UsbProfileSummaryText.Text = $"Plan {PlanLabel}. {UsbModeLabel(mode)}. {appsText} {limitText}{excludedText} {BackupSummaryLine()} {LocalAccountSummaryLine(mode)} El perfil irá firmado y WinPE rechazará cambios no autorizados.";
             UpdateUsbRestrictionUi(mode, max, expiry);
         }
         catch
@@ -1391,6 +1411,304 @@ public partial class MainWindow : Window
         return EffectiveBackup();
     }
 
+    // ==================================================================
+    // Cuenta local del equipo desplegado (paso 1). Contrato completo y
+    // limitación offline en Builder/README-LOCAL-ACCOUNT.md.
+    // ==================================================================
+
+    /// <summary>Clave DPAPI de la configuración actual (perfil o suelta).</summary>
+    private string LocalAccountSecretKey =>
+        string.IsNullOrWhiteSpace(_currentProfileId) ? "last-session" : _currentProfileId;
+
+    private LocalAccountConfig ReadLocalAccountControls()
+    {
+        if (!_uiReady || TxtLocalAccountUsername == null) return _localAccount.Clone();
+        _localAccount = new LocalAccountConfig
+        {
+            Username = TxtLocalAccountUsername.Text.Trim(),
+            PasswordMode = LocalModeGenerated?.IsChecked == true
+                ? LocalAccountConfig.GeneratedTemporaryMode
+                : LocalAccountConfig.TechnicianDefinedMode,
+            MustChangePassword = ChkLocalMustChange?.IsChecked == true
+        };
+        return _localAccount.Clone();
+    }
+
+    private void LoadLocalAccountControls(LocalAccountConfig config, string secretKey)
+    {
+        _localAccount = (config ?? new LocalAccountConfig()).Clone();
+        _localAccount.Username = string.IsNullOrWhiteSpace(_localAccount.Username)
+            ? LocalAccountConfig.DefaultUsername
+            : _localAccount.Username.Trim();
+        _localAccount.PasswordMode =
+            LocalAccountConfig.NormalizePasswordMode(_localAccount.PasswordMode);
+        // La temporal nunca se restaura: cada sesión/USB genera la suya
+        // y exige copiarla y confirmarla de nuevo.
+        ClearGeneratedLocalPassword();
+        try { _technicianPassword = LocalAccountSecretStore.Load(secretKey); }
+        catch { _technicianPassword = null; }
+
+        _loadingLocalAccountControls = true;
+        try
+        {
+            TxtLocalAccountUsername.Text = _localAccount.Username;
+            LocalModeGenerated.IsChecked =
+                _localAccount.PasswordMode == LocalAccountConfig.GeneratedTemporaryMode;
+            LocalModeDefined.IsChecked = !LocalModeGenerated.IsChecked;
+            ChkLocalMustChange.IsChecked = _localAccount.MustChangePassword;
+            TxtLocalAccountPassword.Password = string.Empty;
+        }
+        finally { _loadingLocalAccountControls = false; }
+        UpdateLocalAccountUi();
+    }
+
+    private void ClearGeneratedLocalPassword()
+    {
+        _generatedPassword = null;
+        _generatedPasswordConfirmed = false;
+        if (TxtGeneratedLocalPassword != null) TxtGeneratedLocalPassword.Text = string.Empty;
+        if (ChkGeneratedPasswordConfirmed != null)
+        {
+            ChkGeneratedPasswordConfirmed.IsChecked = false;
+            ChkGeneratedPasswordConfirmed.IsEnabled = false;
+        }
+        if (BtnCopyGeneratedLocalPassword != null)
+            BtnCopyGeneratedLocalPassword.IsEnabled = false;
+    }
+
+    private void UpdateLocalAccountUi()
+    {
+        if (!_uiReady || LocalDefinedStatusText == null) return;
+        var desired = ReadLocalAccountControls();
+        var usbMode = SelectedUsbMode;
+        var effective = desired.ToEffective(usbMode);
+        // Temporal (elegida o forzada por proveedor/usuario) siempre
+        // lleva cambio obligatorio, como fuerza WinPE al leerla.
+        var forcedTemporary = LocalAccountConfig.IsSupplierOrEndUser(usbMode) ||
+            effective.PasswordMode == LocalAccountConfig.GeneratedTemporaryMode;
+
+        ChkLocalMustChange.IsEnabled = !forcedTemporary;
+        if (forcedTemporary && ChkLocalMustChange.IsChecked != true)
+        {
+            _loadingLocalAccountControls = true;
+            try { ChkLocalMustChange.IsChecked = true; }
+            finally { _loadingLocalAccountControls = false; }
+        }
+        LocalMustChangeHint.Text =
+            LocalAccountConfig.IsSupplierOrEndUser(usbMode)
+                ? $"USB de {UsbModeLabel(usbMode).ToLowerInvariant()}: temporal generada y cambio obligatorio forzados, aunque arriba elijas otra cosa."
+                : forcedTemporary
+                    ? "Clave temporal: cambio obligatorio siempre."
+                    : "En proveedor/usuario final se fuerza siempre.";
+
+        var typed = TxtLocalAccountPassword.Password;
+        LocalDefinedStatusText.Text =
+            !string.IsNullOrEmpty(typed)
+                ? "Clave escrita sin guardar todavía: se guardará cifrada con DPAPI en este equipo al pulsar «Guardar clave», guardar el perfil o crear el USB. Nunca va en claro a ningún JSON."
+                : !string.IsNullOrEmpty(_technicianPassword)
+                    ? "Hay una clave definida guardada cifrada con DPAPI en este equipo para esta configuración. Deja el campo vacío para usarla en USB de taller, o escribe otra para sustituirla."
+                    : "Todavía no hay clave guardada en este equipo para esta configuración. Escríbela y guárdala, o genera una temporal.";
+
+        var errors = LocalAccountErrors(effective, requirePasswordReady: false);
+        LocalAccountStatusText.Text = string.Join("\n", errors);
+        LocalAccountStatusText.Visibility =
+            errors.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>
+    /// Errores que impiden crear el USB por la cuenta local. Con
+    /// requirePasswordReady también exige la clave lista: definida
+    /// escrita/guardada DPAPI, o temporal generada + copia confirmada.
+    /// </summary>
+    private List<string> LocalAccountErrors(
+        LocalAccountConfig effective, bool requirePasswordReady)
+    {
+        var errors = effective.Validate(SelectedUsbMode);
+        if (!requirePasswordReady) return errors;
+
+        if (effective.PasswordMode == LocalAccountConfig.GeneratedTemporaryMode)
+        {
+            if (string.IsNullOrEmpty(_generatedPassword))
+                errors.Add(
+                    "La cuenta local llevará una clave temporal generada, pero todavía no la has generado. " +
+                    "Ve al paso 1, «Cuenta local del equipo desplegado», pulsa «Generar clave temporal», cópiala y confirma que la has guardado. Sin eso no se crea el USB.");
+            else if (!_generatedPasswordConfirmed)
+                errors.Add(
+                    "Has generado la clave temporal de la cuenta local, pero falta confirmarla: cópiala/guardala en el paso 1 y marca «He copiado/guardado esta clave temporal…». No se podrá recuperar después de crear el USB.");
+            else
+                errors.AddRange(LocalAccountConfig.ValidatePassword(
+                    _generatedPassword, effective.Username));
+        }
+        else
+        {
+            var typed = TxtLocalAccountPassword?.Password ?? string.Empty;
+            var password = !string.IsNullOrEmpty(typed) ? typed : _technicianPassword;
+            if (string.IsNullOrEmpty(password))
+                errors.Add(
+                    "La cuenta local de taller necesita la clave definida por el técnico. Escríbela en el paso 1 " +
+                    "(se guardará cifrada con DPAPI en este equipo, nunca en claro) o cambia a clave temporal generada. No existe ninguna clave por defecto.");
+            else
+                errors.AddRange(LocalAccountConfig.ValidatePassword(
+                    password, effective.Username));
+        }
+        return errors;
+    }
+
+    /// <summary>Valida la cuenta local para ese modo USB o lanza con el motivo.</summary>
+    private LocalAccountConfig ValidateLocalAccountForUsb(string usbMode)
+    {
+        var effective = ReadLocalAccountControls().ToEffective(usbMode);
+        var errors = LocalAccountErrors(effective, requirePasswordReady: true);
+        if (errors.Count > 0)
+            throw new InvalidOperationException(string.Join("\n\n", errors));
+        return effective;
+    }
+
+    /// <summary>
+    /// Clave que viajará cifrada en el perfil firmado. Solo se llama al
+    /// firmar (guardar configuración/crear USB), nunca para guardar en
+    /// perfil/autoguardado/exportación. La definida escrita se persiste
+    /// entonces en DPAPI; la temporal no se persiste en ningún sitio.
+    /// </summary>
+    private string ResolveLocalAccountPassword(LocalAccountConfig effective)
+    {
+        if (effective.PasswordMode == LocalAccountConfig.GeneratedTemporaryMode)
+        {
+            if (string.IsNullOrEmpty(_generatedPassword) || !_generatedPasswordConfirmed)
+                throw new InvalidOperationException(
+                    "Falta generar y confirmar la copia de la clave temporal de la cuenta local (paso 1).");
+            return _generatedPassword;
+        }
+        var typed = TxtLocalAccountPassword?.Password ?? string.Empty;
+        var password = !string.IsNullOrEmpty(typed) ? typed : _technicianPassword;
+        if (string.IsNullOrEmpty(password))
+            throw new InvalidOperationException(
+                "Falta la clave local definida por el técnico (paso 1). No existe ninguna clave por defecto.");
+        return password;
+    }
+
+    /// <summary>Tras firmar: la definida queda en DPAPI y fuera de pantalla.</summary>
+    private void PersistTechnicianPasswordAfterSigning(LocalAccountConfig effective)
+    {
+        if (effective.PasswordMode != LocalAccountConfig.TechnicianDefinedMode) return;
+        var typed = TxtLocalAccountPassword?.Password ?? string.Empty;
+        if (!string.IsNullOrEmpty(typed))
+        {
+            LocalAccountSecretStore.Save(LocalAccountSecretKey, typed);
+            _technicianPassword = typed;
+            if (TxtLocalAccountPassword != null) TxtLocalAccountPassword.Password = string.Empty;
+            Log("Clave local definida guardada cifrada con DPAPI en este equipo (ligada a esta configuración; no va en perfil, autoguardado ni exportación).");
+        }
+        UpdateLocalAccountUi();
+    }
+
+    private string LocalAccountSummaryLine(string usbMode) =>
+        ReadLocalAccountControls().SummaryLabel(usbMode) +
+        "; la clave viaja solo protegida (unattend-base64) y firmada en usb-profile.json, nunca en claro.";
+
+    private void LocalAccount_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady || _loadingLocalAccountControls) return;
+        UpdateLocalAccountUi();
+        UpdateUsbProfileSummary();
+    }
+
+    private void LocalAccount_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (!_uiReady || _loadingLocalAccountControls) return;
+        UpdateLocalAccountUi();
+        UpdateUsbProfileSummary();
+    }
+
+    private void LocalAccountPassword_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady || _loadingLocalAccountControls) return;
+        UpdateLocalAccountUi();
+    }
+
+    private void SaveLocalAccountPassword_Click(object sender, RoutedEventArgs e)
+    {
+        var desired = ReadLocalAccountControls();
+        var typed = TxtLocalAccountPassword.Password;
+        var errors = desired.Validate("workshop");
+        errors.AddRange(LocalAccountConfig.ValidatePassword(typed, desired.Username));
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(string.Join("\n\n", errors), "Cuenta local",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        try
+        {
+            LocalAccountSecretStore.Save(LocalAccountSecretKey, typed);
+            _technicianPassword = typed;
+            TxtLocalAccountPassword.Password = string.Empty;
+            UpdateLocalAccountUi();
+            Log("Clave local definida guardada cifrada con DPAPI en este equipo. No se ha escrito en claro en ningún archivo.");
+            MessageBox.Show(
+                "Clave local guardada cifrada con DPAPI en este equipo, ligada a esta configuración.\n\n" +
+                "No viaja en el perfil JSON, ni en el autoguardado, ni al exportar: en otro equipo o usuario habrá que reintroducirla.",
+                "Cuenta local", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Cuenta local",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ForgetLocalAccountPassword_Click(object sender, RoutedEventArgs e)
+    {
+        LocalAccountSecretStore.Delete(LocalAccountSecretKey);
+        _technicianPassword = null;
+        TxtLocalAccountPassword.Password = string.Empty;
+        UpdateLocalAccountUi();
+        Log("Clave local definida olvidada en este equipo (borrada del almacén DPAPI). Los USB ya creados no cambian.");
+    }
+
+    private void GenerateLocalAccountPassword_Click(object sender, RoutedEventArgs e)
+    {
+        _generatedPassword = LocalAccountConfig.GenerateTemporaryPassword();
+        _generatedPasswordConfirmed = false;
+        TxtGeneratedLocalPassword.Text = _generatedPassword;
+        ChkGeneratedPasswordConfirmed.IsChecked = false;
+        ChkGeneratedPasswordConfirmed.IsEnabled = true;
+        BtnCopyGeneratedLocalPassword.IsEnabled = true;
+        // Generar implica querer temporal en taller; en proveedor/
+        // usuario ya viene forzada aunque el radio diga otra cosa.
+        _loadingLocalAccountControls = true;
+        try { LocalModeGenerated.IsChecked = true; }
+        finally { _loadingLocalAccountControls = false; }
+        UpdateLocalAccountUi();
+        UpdateUsbProfileSummary();
+        Log("Clave temporal de la cuenta local generada y mostrada en el paso 1. Cópiala y confirma que la has guardado: no se guarda en ningún sitio y sin confirmación no se crea el USB.");
+    }
+
+    private void CopyGeneratedLocalAccountPassword_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_generatedPassword)) return;
+        try
+        {
+            Clipboard.SetText(_generatedPassword);
+            Log("Clave temporal copiada al portapapeles. Guárdala en tu gestor y marca la confirmación del paso 1.");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"No se pudo copiar al portapapeles: {ex.Message}\n\nCópiala a mano desde el paso 1.",
+                "Cuenta local", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void GeneratedPasswordConfirmed_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady || _loadingLocalAccountControls) return;
+        _generatedPasswordConfirmed =
+            ChkGeneratedPasswordConfirmed.IsChecked == true &&
+            !string.IsNullOrEmpty(_generatedPassword);
+        UpdateLocalAccountUi();
+        UpdateUsbProfileSummary();
+    }
+
     private RSA EnsureUsbSigningKey()
     {
         Directory.CreateDirectory(_rootDir);
@@ -1525,10 +1843,34 @@ public partial class MainWindow : Window
         return string.Join(".", fields.Select(f => Base64Url(Encoding.UTF8.GetBytes(f ?? string.Empty))));
     }
 
+    // Cuenta local dentro del perfil USB firmado, sin romper la
+    // verificación WinPE v2 existente (mismo patrón que el backup):
+    //  - Contrato (el que WinPE ya consume, ver
+    //    DeployEngine/WinPE/README-LOCAL-ACCOUNT.md): "localAccount":
+    //    { username, passwordMode ("technician"|"temporary"),
+    //    passwordProtected ("unattend-base64:…"), mustChangePassword }.
+    //    Nunca la clave en claro ni conocida; sin campo password.
+    //  - "localAccountSignature": RSA-SHA256-PKCS1 sobre
+    //    ASCII(canónicoV2 + "." + canónicoLocalAccount). Además el
+    //    manifiesto firmado cubre los bytes exactos de usb-profile.json.
+    //  - Proveedor/usuario final: siempre temporary +
+    //    mustChangePassword=true (ToEffective), con confirmación de
+    //    copia obligatoria en el Builder antes de firmar/crear el USB.
+    //  - WinPE debe verificar v2 y localAccountSignature, re-forzar
+    //    temporal+mustChange en supplier/enduser, descifrar solo tras
+    //    verificar, crear la cuenta sin registrar la clave en logs y
+    //    fallar cerrado si localAccount falta o no verifica en un USB
+    //    nuevo. Detalle y limitación offline:
+    //    Builder/README-LOCAL-ACCOUNT.md.
     private void WriteSignedUsbProfile()
     {
         var (mode, max, expiryDate) = ReadUsbProfileControls(validate: true);
         var effectiveBackup = ValidateBackupControls();
+        // Sin clave lista (definida guardada/escrita, o temporal
+        // generada con copia confirmada) no se firma ningún perfil:
+        // así tampoco "Guardar configuración" puede saltárselo.
+        var effectiveLocalAccount = ValidateLocalAccountForUsb(mode);
+        var localAccountPassword = ResolveLocalAccountPassword(effectiveLocalAccount);
         _config.UsbProfile = new UsbProfileConfig
         {
             Mode = mode,
@@ -1568,6 +1910,10 @@ public partial class MainWindow : Window
             usbIdHash, profileId, mode, maxText, expiresText, edition);
 
         using var rsa = EnsureUsbSigningKey();
+        var passwordProtected = UsbLocalAccountProtector.Protect(localAccountPassword);
+        var localAccountCanonical = UsbLocalAccountProtector.CanonicalLocalAccount(
+            effectiveLocalAccount.Username, effectiveLocalAccount.PasswordMode,
+            passwordProtected, effectiveLocalAccount.MustChangePassword);
         var signature = rsa.SignData(Encoding.ASCII.GetBytes(canonical), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var backupSignature = rsa.SignData(
             Encoding.ASCII.GetBytes(canonical + "." + backupCanonical),
@@ -1577,6 +1923,9 @@ public partial class MainWindow : Window
             HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var reservationSignature = rsa.SignData(
             Encoding.ASCII.GetBytes(canonical + "." + reservationCanonical),
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var localAccountSignature = rsa.SignData(
+            Encoding.ASCII.GetBytes(canonical + "." + localAccountCanonical),
             HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var limitsDoc = JsonDocument.Parse(limitsJson);
         var envelope = new
@@ -1649,6 +1998,18 @@ public partial class MainWindow : Window
             },
             backupSignatureAlgorithm = "RS256-PKCS1-CSPBLOB",
             backupSignature = Convert.ToBase64String(backupSignature),
+            // Cuenta local: solo estos cuatro campos. La clave viaja
+            // protegida (passwordProtected unattend-base64) y firmada;
+            // nunca en claro, nunca conocida y no va en apps.json.
+            localAccount = new
+            {
+                username = effectiveLocalAccount.Username,
+                passwordMode = effectiveLocalAccount.PasswordMode,
+                passwordProtected,
+                mustChangePassword = effectiveLocalAccount.MustChangePassword
+            },
+            localAccountSignatureAlgorithm = "RS256-PKCS1-CSPBLOB",
+            localAccountSignature = Convert.ToBase64String(localAccountSignature),
             signatureAlgorithm = "RS256-PKCS1-CSPBLOB",
             signature = Convert.ToBase64String(signature)
         };
@@ -1664,6 +2025,9 @@ public partial class MainWindow : Window
             (max.HasValue ? $", máximo {max} instalaciones" : ", sin límite de instalaciones") +
             (expiryDate.HasValue ? $", caduca el {expiryDate:dd/MM/yyyy}" : ", sin caducidad") + ".");
         Log(BackupSummaryLine(detailed: true));
+        // Sin la clave en el registro: solo usuario/modo/cambio.
+        Log($"Cuenta local firmada: {LocalAccountSummaryLine(mode)}");
+        PersistTechnicianPasswordAfterSigning(effectiveLocalAccount);
     }
 
     private static string ComputePinHash(string pin) =>
@@ -1739,6 +2103,9 @@ public partial class MainWindow : Window
         // EFECTIVO según el plan (en Free, recortado), nunca las opciones
         // Pro conservadas ni secreto alguno. La configuración deseada
         // completa se restaura en memoria y vive en perfil/autoguardado.
+        // La cuenta local no forma parte de DeployConfig a propósito:
+        // ni su clave ni passwordProtected van en apps.json; solo viajan
+        // protegidos y firmados en usb-profile.json.
         var desiredBackup = _config.Backup;
         var plainPin = _config.EmergencyExitPin;
         var desiredDomain = _config.DefaultDomain;
@@ -2306,6 +2673,17 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Cuenta local lista ANTES de descargar/instalar/confirmar el
+        // borrado: en proveedor/usuario la temporal debe estar generada,
+        // copiada y confirmada; en taller, la definida escrita/guardada.
+        try { ValidateLocalAccountForUsb(ReadUsbProfileControls(validate: true).Mode); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Revisa la cuenta local (paso 1)", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowTab(1);
+            return;
+        }
+
         // Pro comercial: sin API real o sin serie de pendrive no hay
         // entitlement USB posible; se bloquea antes de descargar nada.
         // LAB no llama a la API y Free no la necesita.
@@ -2379,7 +2757,8 @@ public partial class MainWindow : Window
                 ? "Licencia: se pedirá el entitlement USB a la API (72 h, ligado a este pendrive)" +
                   (confirmMode != "workshop" ? " y se preemitirán tokens offline." : ".") + "\n"
                 : "") +
-            $"{BackupSummaryLine(detailed: true)}\n\n" +
+            $"{BackupSummaryLine(detailed: true)}\n" +
+            $"Cuenta local: {LocalAccountSummaryLine(confirmMode)}\n\n" +
             "Pasos que hará el Builder:\n" + string.Join("\n", pending) + "\n\n" +
             "No retires el pendrive durante el proceso. ¿Quieres continuar?",
             "Crear USB listo para desplegar",
@@ -2457,6 +2836,14 @@ public partial class MainWindow : Window
 
             SetWorkflowStep(6, 6, "USB creado correctamente. Ya puedes arrancar el equipo de laboratorio en modo UEFI desde este pendrive.");
             RefreshEngineStatus();
+            // Temporal de un solo USB: tras crear, fuera de memoria y de
+            // pantalla. Para otro USB habrá que generar y confirmar otra.
+            if (!string.IsNullOrEmpty(_generatedPassword))
+            {
+                ClearGeneratedLocalPassword();
+                UpdateLocalAccountUi();
+                Log("Clave temporal de la cuenta local borrada del Builder tras crear el USB. La copia que guardaste es la única: entrégala por un canal seguro.");
+            }
             AutosaveLastSession(force: true);
             Log("Configuración autoguardada: se restaurará al volver a abrir el Builder.");
             MessageBox.Show(
@@ -2545,7 +2932,8 @@ public partial class MainWindow : Window
 
     // ==================================================================
     // Perfiles de configuración v5 (Profiles\*.json, JSON versionado,
-    // sin secretos) + autoguardado de la última configuración.
+    // sin secretos) + autoguardado de la última configuración. La
+    // clave local definida vive en DPAPI fuera de esos JSON.
     // ==================================================================
 
     private string ProfilesDir => Path.Combine(_rootDir, "Profiles");
@@ -2561,7 +2949,9 @@ public partial class MainWindow : Window
     /// <summary>
     /// Fotografía de la configuración actual. Nunca incluye el PIN ni
     /// contraseñas (tampoco la de cifrado del backup ni credenciales de
-    /// red): el modelo de perfil no tiene campos para secretos.
+    /// red, ni la clave local definida/temporal): el modelo de perfil
+    /// no tiene campos para secretos. La definida vive en DPAPI ligada
+    /// al profileId; la temporal, solo en memoria.
     /// </summary>
     private BuilderProfile CaptureProfile(string name, string profileId)
     {
@@ -2597,6 +2987,9 @@ public partial class MainWindow : Window
             // Backup deseado completo (sin contraseña de cifrado ni
             // credenciales de red: no existen campos para guardarlas).
             Backup = ReadBackupControls(),
+            // Cuenta local deseada (usuario/modo/cambio obligatorio).
+            // Sin clave: definida en DPAPI, temporal solo en memoria.
+            LocalAccount = ReadLocalAccountControls(),
             Apps = CloneApps(_apps),
             DesktopFiles = DesktopFilesListBox.Items.OfType<string>().ToList(),
             SecretsExcluded = true
@@ -2648,6 +3041,13 @@ public partial class MainWindow : Window
         };
         LoadUsbProfileControls();
         LoadBackupControls();
+        // Cuenta local: configuración del perfil + clave definida desde
+        // DPAPI de este equipo si existe para ese profileId (perfil
+        // importado/exportado: no existirá y habrá que reintroducirla).
+        // La temporal se limpia: hay que generarla y confirmarla.
+        LoadLocalAccountControls(
+            profile.LocalAccount ?? new LocalAccountConfig(),
+            string.IsNullOrWhiteSpace(profile.ProfileId) ? "last-session" : profile.ProfileId);
         ApplyPlanUi();
         RefreshSidebarBranding();
         RefreshDesktopFiles();
@@ -2672,7 +3072,7 @@ public partial class MainWindow : Window
             Log("AVISO: el perfil se guardó con plan Pro, pero no hay entitlement vigente en este " +
                 "equipo: se trabaja en Free hasta activar/refrescar la licencia.");
         Log(BackupSummaryLine(detailed: true));
-        Log("Recuerda: el perfil no contiene PIN ni contraseñas (tampoco la de cifrado del backup ni credenciales de red: se pedirán en WinPE). Revisa el PIN de salida IT en «1 · Marca y dominio» antes de crear el USB.");
+        Log("Recuerda: el perfil no contiene PIN ni contraseñas (tampoco la de cifrado del backup ni credenciales de red: se pedirán en WinPE). Revisa el PIN de salida IT y la cuenta local en «1 · Marca y dominio» antes de crear el USB: la clave definida solo se recupera si estaba guardada con DPAPI en este equipo para este perfil, y la temporal hay que generarla, copiarla y confirmarla en cada sesión.");
         if (missingDesktop.Count > 0)
             Log($"AVISO: el perfil recuerda archivos de escritorio que no están en Installers\\DesktopFiles: {string.Join(", ", missingDesktop)}. Vuelve a añadirlos si los necesitas (su contenido no viaja en el perfil).");
         if (!IsPro && !string.Equals(profile.UsbMode, "workshop", StringComparison.OrdinalIgnoreCase))
@@ -2789,7 +3189,8 @@ public partial class MainWindow : Window
             $"Marca: {profile.Branding?.CompanyName} · Dominio: {(string.IsNullOrWhiteSpace(profile.DefaultDomain) ? "sin dominio" : profile.DefaultDomain)} · " +
             $"Apps incluidas: {(selectedApps.Count == 0 ? "ninguna marcada" : string.Join(", ", selectedApps))}\n" +
             $"Backup: {(profile.Backup ?? new BackupConfig()).SummaryLabel(ZeroDeployPlan.IsProEdition(profile.PlanEdition) || profile.Lab)} (sin contraseña guardada; se pedirá en WinPE si hay cifrado).\n" +
-            $"Actualizado: {updated} · Sin PIN ni contraseñas (hay que revisarlos al cargar).";
+            $"Cuenta local: {(profile.LocalAccount ?? new LocalAccountConfig()).SummaryLabel(profile.UsbMode)} (la clave no va en el perfil: definida en DPAPI de este equipo o temporal por generar).\n" +
+            $"Actualizado: {updated} · Sin PIN ni contraseñas en el JSON (hay que revisarlos al cargar).";
         TxtProfileName.Text = profile.Name;
     }
 
@@ -2801,6 +3202,21 @@ public partial class MainWindow : Window
             MessageBox.Show("Pon un nombre al perfil, por ejemplo «Taller — Chrome y 7-Zip».",
                 "Guardar perfil", MessageBoxButton.OK, MessageBoxImage.Information);
             return false;
+        }
+
+        // Clave local escrita pero inválida: no guardar un perfil que
+        // luego no podrá crear el USB de taller.
+        var typedLocalPassword = TxtLocalAccountPassword.Password;
+        if (!string.IsNullOrEmpty(typedLocalPassword))
+        {
+            var localErrors = LocalAccountConfig.ValidatePassword(
+                typedLocalPassword, ReadLocalAccountControls().Username);
+            if (localErrors.Count > 0)
+            {
+                MessageBox.Show(string.Join("\n\n", localErrors), "Cuenta local",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
         }
 
         var existing = _profiles.FirstOrDefault(p =>
@@ -2835,10 +3251,29 @@ public partial class MainWindow : Window
         WriteProfileFile(profile);
         _currentProfileId = profile.ProfileId;
         _currentProfileName = profile.Name;
+        // La clave definida (escrita o ya cargada) queda en DPAPI ligada
+        // a este perfil; en su JSON nunca va, ni en claro ni cifrada.
+        var localToStore = !string.IsNullOrEmpty(typedLocalPassword)
+            ? typedLocalPassword : _technicianPassword;
+        if (!string.IsNullOrEmpty(localToStore))
+        {
+            try
+            {
+                LocalAccountSecretStore.Save(profile.ProfileId, localToStore);
+                _technicianPassword = localToStore;
+                if (!string.IsNullOrEmpty(typedLocalPassword))
+                    TxtLocalAccountPassword.Password = string.Empty;
+            }
+            catch (Exception ex)
+            {
+                Log($"AVISO: no se pudo guardar la clave local con DPAPI: {ex.Message} El perfil se guardó sin ella y habrá que reintroducirla.");
+            }
+        }
         UpdateCurrentProfileUi();
+        UpdateLocalAccountUi();
         RefreshProfiles(selectCurrent: true);
         AutosaveLastSession(force: true);
-        Log($"Perfil «{profile.Name}» guardado en Profiles\\{Path.GetFileName(profile.FilePath)} (sin PIN ni contraseñas).");
+        Log($"Perfil «{profile.Name}» guardado en Profiles\\{Path.GetFileName(profile.FilePath)} (sin PIN ni contraseñas en el JSON; clave local definida, si la hay, en DPAPI de este equipo).");
         return true;
     }
 
@@ -2859,8 +3294,8 @@ public partial class MainWindow : Window
         AutosaveLastSession(force: true);
         MessageBox.Show(
             $"Perfil «{profile.Name}» cargado.\n\n{profile.Summary}\n\n" +
-            "El perfil no contiene PIN ni contraseñas (tampoco la de cifrado del backup: se pedirá en WinPE). " +
-            "Revisa el PIN en «1 · Marca y dominio» si lo usas y el backup en el paso 3. " +
+            "El perfil no contiene PIN ni contraseñas en su JSON (tampoco la de cifrado del backup: se pedirá en WinPE). " +
+            "Revisa el PIN y la cuenta local en «1 · Marca y dominio» (la clave definida solo estará si se guardó con DPAPI en este equipo para este perfil; la temporal hay que generarla, copiarla y confirmarla) y el backup en el paso 3. " +
             "Cuando quieras, ve al paso 5 y crea el USB sin reconfigurar.",
             "Perfil cargado", MessageBoxButton.OK, MessageBoxImage.Information);
     }
@@ -2879,6 +3314,7 @@ public partial class MainWindow : Window
     {
         if (ProfilesListBox.SelectedItem is not BuilderProfile profile) return;
         var copy = CloneProfile(profile);
+        var sourceProfileId = profile.ProfileId;
         copy.ProfileId = Guid.NewGuid().ToString("N");
         copy.FilePath = string.Empty;
         copy.CreatedAtUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
@@ -2887,9 +3323,13 @@ public partial class MainWindow : Window
         for (int i = 2; _profiles.Any(p => string.Equals(p.Name, copy.Name, StringComparison.OrdinalIgnoreCase)); i++)
             copy.Name = $"{baseName} {i}";
         WriteProfileFile(copy);
+        // La copia local conserva la clave definida en DPAPI (nuevo
+        // profileId); sigue sin ir en ningún JSON.
+        try { LocalAccountSecretStore.Copy(sourceProfileId, copy.ProfileId); }
+        catch { /* sin clave en la copia: habrá que reintroducirla */ }
         RefreshProfiles();
         ProfilesListBox.SelectedItem = _profiles.FirstOrDefault(p => p.ProfileId == copy.ProfileId);
-        Log($"Perfil duplicado como «{copy.Name}».");
+        Log($"Perfil duplicado como «{copy.Name}» (clave local definida, si la había, copiada solo dentro del almacén DPAPI de este equipo).");
     }
 
     private void ExportProfile_Click(object sender, RoutedEventArgs e)
@@ -2905,11 +3345,14 @@ public partial class MainWindow : Window
         var export = CloneProfile(profile);
         export.FilePath = string.Empty;
         export.SecretsExcluded = true;
+        // LocalAccount del modelo solo lleva usuario/modo/cambio
+        // obligatorio: ni la clave definida (DPAPI local) ni la
+        // temporal (memoria) pueden salir en la exportación.
         File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(export, ProfileJsonOptions));
-        Log($"Perfil «{profile.Name}» exportado a {dlg.FileName}. No contiene PIN ni contraseñas.");
+        Log($"Perfil «{profile.Name}» exportado a {dlg.FileName}. No contiene PIN ni contraseñas, tampoco la clave local.");
         MessageBox.Show(
             "Perfil exportado.\n\nNo contiene el PIN de salida IT ni contraseñas de dominio, cuenta local, cifrado del backup o red: " +
-            "quien lo importe tendrá que revisarlos en su Builder (la del backup se pedirá en WinPE). Sí viaja la configuración del backup, incluida la ruta UNC si la pusiste. Los archivos de escritorio solo viajan por nombre y los argumentos silenciosos de las apps forman parte de su definición: revísalos si contenían credenciales.",
+            "quien lo importe tendrá que revisarlos en su Builder (la clave local definida se guarda con DPAPI en cada equipo y no viaja ni cifrada en el JSON; la temporal se genera y confirma allí; la del backup se pedirá en WinPE). Sí viaja la configuración de la cuenta local (usuario, modo y cambio obligatorio) y la del backup, incluida la ruta UNC si la pusiste. Los archivos de escritorio solo viajan por nombre y los argumentos silenciosos de las apps forman parte de su definición: revísalos si contenían credenciales.",
             "Exportar perfil", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
@@ -2932,6 +3375,13 @@ public partial class MainWindow : Window
             profile.Apps ??= new List<AppItem>();
             ValidateImportedProfile(profile);
             profile.Branding ??= new BrandingConfig();
+            profile.LocalAccount ??= new LocalAccountConfig();
+            profile.LocalAccount.Username =
+                string.IsNullOrWhiteSpace(profile.LocalAccount.Username)
+                    ? LocalAccountConfig.DefaultUsername
+                    : profile.LocalAccount.Username.Trim();
+            profile.LocalAccount.PasswordMode =
+                LocalAccountConfig.NormalizePasswordMode(profile.LocalAccount.PasswordMode);
             profile.Backup ??= new BackupConfig();
             profile.Backup.Destination = BackupConfig.NormalizeDestination(profile.Backup.Destination);
             profile.Backup.NetworkUncPath = (profile.Backup.NetworkUncPath ?? string.Empty).Trim();
@@ -2945,7 +3395,7 @@ public partial class MainWindow : Window
             WriteProfileFile(profile);
             RefreshProfiles();
             ProfilesListBox.SelectedItem = _profiles.FirstOrDefault(p => p.ProfileId == profile.ProfileId);
-            Log($"Perfil importado como «{profile.Name}». Pulsa «Cargar perfil» o «Crear USB desde este perfil». Recuerda revisar PIN/contraseñas: no viajan en el perfil.");
+            Log($"Perfil importado como «{profile.Name}». Pulsa «Cargar perfil» o «Crear USB desde este perfil». Recuerda revisar PIN y cuenta local: ninguna clave viaja en el perfil; la definida hay que reintroducirla (DPAPI de este equipo) y la temporal generarla y confirmarla.");
         }
         catch (Exception ex)
         {
@@ -2979,6 +3429,12 @@ public partial class MainWindow : Window
         var logo = (profile.Branding?.LogoPath ?? string.Empty).Trim();
         if (logo.Length > 0 && (Path.IsPathRooted(logo) || logo.Contains("..")))
             throw new InvalidOperationException("El perfil trae una ruta de logo no segura.");
+        // Cuenta local importada: solo usuario/modo/cambio obligatorio.
+        // Un JSON con campos de clave extra se ignora al deserializar
+        // (el modelo no los tiene) y nunca se usa como secreto.
+        if (profile.LocalAccount != null &&
+            !LocalAccountConfig.IsValidUsername(profile.LocalAccount.Username, out var localError))
+            throw new InvalidOperationException($"Cuenta local del perfil no válida: {localError}");
     }
 
     private void DeleteProfile_Click(object sender, RoutedEventArgs e)
@@ -2991,14 +3447,19 @@ public partial class MainWindow : Window
         if (confirm != MessageBoxResult.Yes) return;
         try { if (File.Exists(profile.FilePath)) File.Delete(profile.FilePath); }
         catch (Exception ex) { Log($"ERROR eliminando el perfil: {ex.Message}"); return; }
+        // Su clave local definida también se olvida en este equipo.
+        LocalAccountSecretStore.Delete(profile.ProfileId);
         if (string.Equals(_currentProfileId, profile.ProfileId, StringComparison.OrdinalIgnoreCase))
         {
             _currentProfileId = null;
             _currentProfileName = null;
+            _technicianPassword = null;
+            TxtLocalAccountPassword.Password = string.Empty;
             UpdateCurrentProfileUi();
+            UpdateLocalAccountUi();
         }
         RefreshProfiles();
-        Log($"Perfil «{profile.Name}» eliminado.");
+        Log($"Perfil «{profile.Name}» eliminado, incluida su clave local guardada con DPAPI en este equipo.");
     }
 
     private void OpenProfilesFolder_Click(object sender, RoutedEventArgs e)
@@ -3016,7 +3477,7 @@ public partial class MainWindow : Window
         {
             var update = MessageBox.Show(
                 $"¿Actualizar el perfil «{current.Name}» con la configuración que acabas de usar?\n\n" +
-                "Así el próximo USB saldrá igual sin reconfigurar. El PIN y las contraseñas no se guardan en el perfil.",
+                "Así el próximo USB saldrá igual sin reconfigurar. El PIN y las contraseñas no van en el JSON del perfil (la clave local definida queda en DPAPI de este equipo; la temporal no se guarda).",
                 "Guardar perfil", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (update == MessageBoxResult.Yes)
                 SaveProfileNamed(current.Name, confirmOverwrite: false);
@@ -3029,7 +3490,7 @@ public partial class MainWindow : Window
         var save = MessageBox.Show(
             $"¿Guardar esta configuración como perfil «{suggested}»?\n\n" +
             "Podrás crear otro USB igual desde Perfiles sin reconfigurar. " +
-            "El PIN y las contraseñas no se guardan en el perfil. " +
+            "El PIN y las contraseñas no van en el JSON del perfil (la clave local definida queda en DPAPI de este equipo; la temporal no se guarda). " +
             "Puedes cambiar el nombre después duplicándolo o guardándolo con otro nombre.",
             "Guardar perfil", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (save == MessageBoxResult.Yes)
@@ -3041,7 +3502,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // --- Autoguardado de la última configuración (sin secretos) ---
+    // --- Autoguardado de la última configuración (sin secretos en claro) ---
 
     private void StartAutosave()
     {
@@ -3091,7 +3552,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(ProfilesDir);
             File.WriteAllText(LastSessionPath, JsonSerializer.Serialize(profile, ProfileJsonOptions));
             _lastAutosaveHash = hash;
-            AutosaveStatusText.Text = $"Autoguardado: {DateTime.Now:HH:mm:ss} (sin PIN ni contraseñas)";
+            AutosaveStatusText.Text = $"Autoguardado: {DateTime.Now:HH:mm:ss} (sin PIN ni claves en claro)";
         }
         catch (Exception ex)
         {

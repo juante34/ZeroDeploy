@@ -101,12 +101,12 @@ check("Create-USB: confirmacion/serie antes de clean",
       create.lower().find("clean") > 0 and "serie" in create.lower())
 check("Build-WinPE: boot.wim con paquetes minimos",
       "WinPE-HTA.cab" in build_winpe and "boot.wim" in build_winpe)
-check("Version 5.2.6 en Builder", "<Version>5.2.6</Version>" in read("Builder/ZeroDeploy.Builder.csproj"))
-check("Version 5.2.6 en UI", "<Version>5.2.6</Version>" in read("ZeroDeploy.UI.csproj"))
+check("Version 5.2.7 en Builder", "<Version>5.2.7</Version>" in read("Builder/ZeroDeploy.Builder.csproj"))
+check("Version 5.2.7 en UI", "<Version>5.2.7</Version>" in read("ZeroDeploy.UI.csproj"))
 check("Catalogo OSD/OSDeploy mantenido 26H2/25H2/24H2",
       all(x in esd for x in ["OSDeploy/OSD", "26300", "26200", "26100"]))
 check("Sin degradacion silenciosa a 24H2", "No se degrada" in esd)
-check("LEEME 5.2.6 con reanudacion", "5.2.6" in read("LEEME.txt") and "reanuda" in read("LEEME.txt").lower())
+check("LEEME 5.2.7 con reanudacion", "5.2.7" in read("LEEME.txt") and "reanuda" in read("LEEME.txt").lower())
 
 print(f"\n{len(failures)} fallos" if failures else "\nSmoke flow v5.2.6: TODO OK")
 sys.exit(1 if failures else 0)

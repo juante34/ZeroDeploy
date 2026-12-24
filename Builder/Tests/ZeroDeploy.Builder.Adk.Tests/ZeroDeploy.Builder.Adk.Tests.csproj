@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="..\..\AdkPrerequisites.cs" Link="AdkPrerequisites.cs" />
     <Compile Include="..\..\Models\BuilderModels.cs" Link="BuilderModels.cs" />
+    <Compile Include="..\..\Models\LocalAccount.cs" Link="LocalAccount.cs" />
   </ItemGroup>
 </Project>

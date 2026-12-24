@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Sincroniza apps.json, Assets, Installers y scripts WinPE hacia la carpeta
     distribuible ZeroDeployPack, aplicando el gating Free/Pro (USB primero).
@@ -206,7 +206,8 @@ foreach ($publicConfig in @("entitlement-public-keys.json", "licensing-config.js
 if (Test-Path "$pack\usb-usage.json") { Remove-Item "$pack\usb-usage.json" -Force }
 New-Item -ItemType Directory -Path "$root\Installers\Security", "$root\Installers\DesktopFiles", "$root\Installers\Custom" -Force | Out-Null
 Copy-Item -Force "$root\DeployEngine\Show-UserToast.ps1" "$root\Installers\Security\Show-UserToast.ps1"
-Copy-Item -Force "$root\DeployEngine\WinPE\unattend.xml", "$root\DeployEngine\WinPE\SetupComplete.cmd" "$pack\WinPE\"
+Copy-Item -Force "$root\DeployEngine\WinPE\unattend.xml", "$root\DeployEngine\WinPE\SetupComplete.cmd", "$root\DeployEngine\WinPE\Set-ZeroDeployLocalAccount.ps1" "$pack\WinPE\"
+Copy-Item -Force "$root\DeployEngine\WinPE\Set-ZeroDeployLocalAccount.ps1" "$pack\PostInstall\"
 Copy-Item -Force "$root\DeployEngine\WinPE\Cleanup-ZeroDeploy.ps1", "$root\DeployEngine\WinPE\Debloat-Win11.ps1", "$root\DeployEngine\WinPE\Run-FirstLogon.cmd" "$pack\PostInstall\"
 Copy-Item -Force "$root\DeployEngine\WinPE\ZeroDeploy-WinPE.hta" "$pack\WinPE\"
 # Modulo de licencias: la copia de confianza va dentro de boot.wim

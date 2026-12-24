@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Plantilla: CHANGE_ME y el usuario "usuario" son marcadores que
+     Apply-ZeroDeployImage.ps1 sustituye por la cuenta local del perfil
+     (clave firmada del tecnico/temporal o aleatoria unica) antes de
+     copiarla a Panther. NUNCA desplegar esta plantilla tal cual: seria
+     una clave conocida. Ver README-LOCAL-ACCOUNT.md. -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
     <settings pass="specialize">
         <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">

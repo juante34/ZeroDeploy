@@ -109,6 +109,8 @@
   .bigicon { width:74px; height:74px; border-radius:50%; background:#059669; color:#fff; font-size:43px; line-height:74px; text-align:center; margin:4px auto 16px; }
   .bigicon.error { background:#dc2626; }
   .center { text-align:center; }
+  .passwordBox { background:#0b1220; color:#fff; border-radius:13px; padding:16px 18px; margin:11px 0; font-family:Consolas, monospace; font-size:27px; font-weight:800; letter-spacing:1px; word-wrap:break-word; text-align:center; }
+  .passwordMeta { font-size:14px; line-height:1.55; }
   .small { font-size:12px; color:#64748b; }
   details { margin-top:14px; }
   summary { cursor:pointer; font-weight:750; color:#1d4ed8; padding:8px 0; }
@@ -618,9 +620,43 @@ function summaryRows() {
   var rows = ui.summary || [];
   var html = '<table class="summary">';
   for (var i = 0; i < rows.length; i++) {
+    // La clave se muestra una sola vez, en su panel dedicado.
+    if (ui.localAccount && rows[i].label == "Clave local temporal") continue;
     html += '<tr><td>' + esc(rows[i].label) + '</td><td>' + esc(rows[i].value) + '</td></tr>';
   }
   return html + '</table>';
+}
+function localAccountPanelHtml() {
+  var la = ui.localAccount;
+  if (!la || !la.requiresSavedConfirmation) return "";
+  var modeText = la.passwordMode == "technician"
+    ? "Clave definida por el técnico en el perfil firmado; por seguridad no se muestra aquí."
+    : ((la.passwordMode == "temporary" || la.passwordMode == "generated-temporary")
+      ? "Clave temporal generada para este USB: guárdala ahora, no se volverá a mostrar tras reiniciar."
+      : "Clave aleatoria única para este equipo, generada en este despliegue.");
+  if (la.mustChangePassword) {
+    modeText += " Windows exigirá cambiarla en el primer inicio de sesión.";
+  }
+  var html = '<div class="warning" style="margin-top:15px"><h2>Guarda la clave de la cuenta local antes de reiniciar</h2>' +
+    '<div class="passwordMeta">Usuario local: <b>' + esc(la.username || "usuario") + '</b><br>' + esc(modeText) + '</div>';
+  if (la.showPassword && la.password) {
+    html += '<div class="passwordBox">' + esc(la.password) + '</div>' +
+      '<div class="passwordMeta"><b>Esta clave solo se muestra ahora.</b> Si reinicias sin guardarla, no podrás iniciar sesión y no se podrá recuperar.</div>';
+  } else {
+    html += '<div class="passwordMeta" style="margin-top:9px">Confirma que tienes guardada esa clave (o entregada a quien corresponda) antes de reiniciar.</div>';
+  }
+  html += '<label class="checkrow" style="background:white;border:1px solid #fde68a;margin-top:12px">' +
+    '<input id="confirmPasswordSaved" type="checkbox" onchange="validatePasswordSaved()">' +
+    '<b>He guardado la clave en un lugar seguro</b> y entiendo que no se volverá a mostrar.</label></div>';
+  return html;
+}
+function passwordSavedConfirmed() {
+  var chk = document.getElementById("confirmPasswordSaved");
+  return !!(chk && chk.checked);
+}
+function validatePasswordSaved() {
+  var btn = document.getElementById("rebootBtn");
+  if (btn) btn.disabled = !passwordSavedConfirmed();
 }
 function logDetails() {
   if (!ui.log) return "";
@@ -639,9 +675,12 @@ function renderSuccess() {
     '<p class="subtitle">Windows y la configuración inicial están aplicados. El equipo <b>no se reiniciará solo</b>.</p></div>' +
     '<div class="okbox"><b>Antes de reiniciar:</b> retira el pendrive USB para que el equipo arranque desde el disco interno. ' +
     'En el siguiente arranque continuará la fase 2: aplicaciones y configuración final.</div>' +
+    localAccountPanelHtml() +
     '<div class="panel" style="margin-top:15px"><h2>Resumen</h2>' + summaryRows() + logDetails() + '</div>' +
     '<div class="actions"><button class="secondary" onclick="finishAction(\'stay\')">Quedarme en WinPE</button>' +
-    '<button class="primary" onclick="finishAction(\'reboot\')">Reiniciar ahora</button></div>' +
+    '<button id="rebootBtn" class="primary"' +
+    ((ui.localAccount && ui.localAccount.requiresSavedConfirmation) ? ' disabled' : '') +
+    ' onclick="finishAction(\'reboot\')">Reiniciar ahora</button></div>' +
     '</div><div class="clear"></div></div>';
 }
 function renderError() {
@@ -656,7 +695,7 @@ function renderError() {
     '<div class="panel"><h2>Contexto y acciones</h2>' + summaryRows() +
     '<p class="hint">Conserva esta pantalla y el registro para soporte. No retires el USB hasta que te lo indiquen. ' +
     'Si el error fue antes de borrar el disco, puedes cerrar y revisar la configuración sin cambios en el equipo.</p>' +
-    logDetails() + '</div>' +
+    logDetails() + '</div>' + localAccountPanelHtml() +
     '<div class="actions"><button class="primary" onclick="finishAction(\'stay\')">Cerrar y quedarme en WinPE</button></div>' +
     '</div><div class="clear"></div></div>';
 }
@@ -682,7 +721,16 @@ function renderBackupConfirm() {
     '</div><div class="clear"></div></div>';
 }
 function finishAction(action) {
-  writeJson(RESULT_FILE, { action: action });
+  // Sin confirmar la clave guardada no hay reinicio, aunque el botón
+  // se fuerce: el motor WinPE lo vuelve a comprobar en consola.
+  if (action == "reboot" && ui.localAccount &&
+      ui.localAccount.requiresSavedConfirmation && !passwordSavedConfirmed()) {
+    return;
+  }
+  writeJson(RESULT_FILE, {
+    action: action,
+    passwordSavedConfirmed: passwordSavedConfirmed()
+  });
   window.close();
 }
 window.onload = function() {

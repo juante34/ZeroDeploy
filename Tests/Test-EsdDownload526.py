@@ -87,9 +87,9 @@ check("Sin subida HTTPS incondicional de delivery",
 check("Builder sin mensaje generico proxy/firewall en ESD",
       "comprueba la conexión a Internet, el proxy/firewall" not in builder.lower()
       and "detalle real (host, HTTP, curl" in builder)
-check("Version 5.2.6 Builder", "<Version>5.2.6</Version>" in read("Builder/ZeroDeploy.Builder.csproj"))
-check("Version 5.2.6 UI", "<Version>5.2.6</Version>" in read("ZeroDeploy.UI.csproj"))
-check("LEEME 5.2.6 explica HTTP delivery", "5.2.6" in read("LEEME.txt") and "dl.delivery" in read("LEEME.txt"))
+check("Version 5.2.7 Builder", "<Version>5.2.7</Version>" in read("Builder/ZeroDeploy.Builder.csproj"))
+check("Version 5.2.7 UI", "<Version>5.2.7</Version>" in read("ZeroDeploy.UI.csproj"))
+check("LEEME 5.2.7 explica HTTP delivery", "5.2.7" in read("LEEME.txt") and "dl.delivery" in read("LEEME.txt"))
 
 if os.environ.get("ZERODEPLOY_LIVE_ESD_TEST") == "1":
     url = ("http://dl.delivery.mp.microsoft.com/filestreamingservice/files/"

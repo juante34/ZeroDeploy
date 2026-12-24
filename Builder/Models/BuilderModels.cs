@@ -531,16 +531,22 @@ public class UsbDriveInfo
 ///
 /// SEGURIDAD: un perfil NUNCA contiene secretos. El PIN de salida IT y
 /// cualquier contraseña de dominio, de cuenta local, de cifrado del
-/// backup o de red quedan fuera a
-/// propósito (no existen campos para ellos en este modelo); al cargar un
-/// perfil hay que revisar/reintroducir el PIN en la pestaña Marca y Dominio.
+/// backup o de red quedan fuera a propósito (no existen campos para
+/// ellos en este modelo); al cargar un perfil hay que
+/// revisar/reintroducir el PIN en la pestaña Marca y Dominio. La clave
+/// local definida por el técnico vive cifrada con DPAPI en un almacén
+/// separado de este equipo (LocalAccountSecretStore), ligada al
+/// profileId: no viaja en este JSON, ni en el autoguardado (que usa
+/// este mismo modelo), ni al exportar. La temporal generada no se
+/// guarda en ningún sitio.
 /// </summary>
 public class BuilderProfile
 {
     // v2 añade la configuración de backup (sin secretos). v3 marca los
     // perfiles de laboratorio (lab) y guarda la edición comercial como
-    // foto informativa. Los perfiles v1/v2 se siguen leyendo.
-    public const int CurrentSchemaVersion = 3;
+    // foto informativa. v4 añade la cuenta local (usuario/modo/cambio
+    // obligatorio, sin clave). Los perfiles v1-v3 se siguen leyendo.
+    public const int CurrentSchemaVersion = 4;
 
     [JsonPropertyName("schemaVersion")]
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
@@ -606,6 +612,16 @@ public class BuilderProfile
     [JsonPropertyName("backup")]
     public BackupConfig Backup { get; set; } = new();
 
+    /// <summary>
+    /// Cuenta local del equipo desplegado: solo usuario, modo de clave
+    /// y cambio obligatorio. La clave definida por el técnico se guarda
+    /// cifrada con DPAPI fuera de este JSON (ligada al profileId); la
+    /// temporal generada no se guarda. Proveedor/usuario final fuerzan
+    /// temporal + cambio obligatorio al crear el USB.
+    /// </summary>
+    [JsonPropertyName("localAccount")]
+    public LocalAccountConfig LocalAccount { get; set; } = new();
+
     /// <summary>Solo nombres de archivo de escritorio; el contenido no viaja en el perfil.</summary>
     [JsonPropertyName("desktopFiles")]
     public List<string> DesktopFiles { get; set; } = new();
@@ -644,7 +660,8 @@ public class BuilderProfile
             var plan = Lab || ZeroDeployPlan.IsLabEdition(PlanEdition)
                 ? "LAB · Pro (laboratorio, no comercial)"
                 : ZeroDeployPlan.Label(PlanEdition);
-            return $"{plan} · {mode} · {limit} · {selected}/{Apps.Count} apps · {WindowsEdition} · {backup}";
+            var localAccount = (LocalAccount ?? new LocalAccountConfig()).SummaryLabel(UsbMode);
+            return $"{plan} · {mode} · {limit} · {selected}/{Apps.Count} apps · {WindowsEdition} · {backup} · {localAccount}";
         }
     }
 }

@@ -1,7 +1,11 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!-- Plantilla segura v5.1: SIN DiskConfiguration (no borra ningun disco).
      El generador solo anade borrado con -IncludeDiskConfiguration
-     -DiskId <confirmado por serie>. NO activo en el flujo DISM. -->
+     -DiskId <confirmado por serie>. NO activo en el flujo DISM.
+     CHANGE_ME es un marcador: generar el archivo real con
+     Generate-Autounattend.ps1 (clave aleatoria o del tecnico, nunca una
+     conocida). NUNCA usar esta plantilla tal cual como autounattend.xml.
+     Ver README-LOCAL-ACCOUNT.md. -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
     <settings pass="windowsPE">
         <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">

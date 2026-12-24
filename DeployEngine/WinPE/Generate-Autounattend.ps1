@@ -23,6 +23,16 @@
     en firmware si existe o la generica de la edicion segun la imagen;
     si la imagen exige clave, Setup la pedira (WillShowUI=OnError).
 
+    Cuenta local: -LocalPasswordMode technician exige -LocalPassword;
+    generated/temporary sin -LocalPassword genera una aleatoria unica y
+    la avisa por pantalla para guardarla (nunca una clave conocida).
+    temporary implica -MustChangePassword. El cambio obligatorio NO lo
+    aplica el unattend (no hay elemento para ello): lo aplica
+    SetupComplete.cmd como SYSTEM tras OOBE, antes del primer inicio,
+    con net user /logonpasswordchg:yes leyendo el estado sin clave
+    (-LocalAccountStatePath) o las variables ZeroDeploy-LocalAccount.cmd
+    que genera WinPE. Ver README-LOCAL-ACCOUNT.md.
+
 .EXAMPLE
     .\Generate-Autounattend.ps1 -ComputerName TALLER-01 -Edition "Windows 11 Pro" `
         -OutputPath D:\autounattend.xml
@@ -39,9 +49,15 @@ param(
     [string]$InputLocale = "0c0a:0000040a",
     [string]$TimeZone = "Romance Standard Time",
     [string]$LocalUser = "usuario",
+    [ValidateSet("technician", "generated", "temporary",
+        "technician-defined", "generated-temporary")]
+    [string]$LocalPasswordMode = "generated",
     # Sin clave por defecto: si no se pasa, se genera una aleatoria y se
-    # avisa por pantalla para anotarla. Nunca una clave conocida.
+    # avisa por pantalla para guardarla. Nunca una clave conocida.
     [string]$LocalPassword = "",
+    [switch]$MustChangePassword,
+    # Estado sin clave (hash PBKDF2 con sal) para SetupComplete.
+    [string]$LocalAccountStatePath = "",
     [string]$ProductKey = "",
     [string]$Organization = "ZeroDeploy",
     [int]$DiskId = -1,
@@ -56,7 +72,26 @@ if ($ComputerName -notmatch '^[A-Za-z0-9-]{1,15}$' -or $ComputerName -match '^[0
     throw "Nombre de equipo no valido: '$ComputerName'. Usa 1-15 letras, numeros o guiones."
 }
 if ([string]::IsNullOrWhiteSpace($Edition)) { throw "La edicion de Windows no puede estar vacia." }
-if ([string]::IsNullOrWhiteSpace($LocalUser)) { throw "El usuario local no puede estar vacio." }
+if ([string]::IsNullOrWhiteSpace($LocalUser) -or $LocalUser.Length -gt 20 -or
+    $LocalUser -match '^[. ]+$' -or $LocalUser.EndsWith(".") -or
+    $LocalUser -match '[\x00-\x1F\\/\[\]:;|=,+*?<>@"]' -or
+    $LocalUser.ToLowerInvariant() -in @("administrator", "administrador", "guest",
+        "invitado", "defaultaccount", "wdagutilityaccount", "system", "localsystem",
+        "networkservice", "localservice", "everyone", "users",
+        "administrators", "administradores", "none", "default")) {
+    throw "Usuario local no valido: '$LocalUser'. 1-20 caracteres, sin caracteres prohibidos por Windows, sin terminar en punto y no reservado."
+}
+if ($LocalPasswordMode -eq "temporary") { $MustChangePassword = $true }
+if ($LocalPasswordMode -in @("technician", "technician-defined") -and [string]::IsNullOrEmpty($LocalPassword)) {
+    throw "Con -LocalPasswordMode technician hay que pasar -LocalPassword; si no, usa generated o temporary."
+}
+if (-not [string]::IsNullOrEmpty($LocalPassword) -and
+    ($LocalPassword.Length -lt 8 -or $LocalPassword.Length -gt 127 -or
+     $LocalPassword.ToLowerInvariant() -in @("change_me", "password", "12345678",
+        "usuario", "zerodeploy", "admin123") -or
+     $LocalPassword.ToLowerInvariant() -eq $LocalUser.ToLowerInvariant())) {
+    throw "La clave local no cumple la politica minima (8-127 caracteres y no conocida ni igual al usuario)."
+}
 if ($IncludeDiskConfiguration -and $DiskId -lt 0) {
     throw "Con -IncludeDiskConfiguration hay que pasar -DiskId con el disco confirmado por serie en WinPE (nunca asumir disco 0)."
 }
@@ -67,7 +102,10 @@ if ([string]::IsNullOrWhiteSpace($LocalPassword)) {
         $bytes = New-Object byte[] 18; $rng.GetBytes($bytes)
         $LocalPassword = "Zd!" + (-join ($bytes | ForEach-Object { $chars[[int]$_ % $chars.Length] }))
     } finally { $rng.Dispose() }
-    Write-Warning "Clave local temporal generada para '$LocalUser': $LocalPassword (anotala y cambiala al entregar; no se guarda en ningun log)."
+    Write-Warning "Clave local temporal generada para '$LocalUser': $LocalPassword (guardala ahora; no se guarda en ningun log y no se volvera a mostrar)."
+}
+if ($MustChangePassword -and -not $LocalAccountStatePath) {
+    Write-Warning "Cambio obligatorio pedido: SetupComplete.cmd debe aplicar net user $LocalUser /logonpasswordchg:yes tras OOBE. Pasa -LocalAccountStatePath para generar el estado sin clave que lee Set-ZeroDeployLocalAccount.ps1, o deja que WinPE genere ZeroDeploy-LocalAccount.cmd."
 }
 
 function ConvertTo-XmlText {
@@ -261,6 +299,45 @@ if ($outputDir -and -not (Test-Path $outputDir)) {
     New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 }
 Set-Content -Path $OutputPath -Value $xml -Encoding UTF8
+
+if ($LocalAccountStatePath) {
+    # Estado auditable sin clave: hash PBKDF2-HMAC-SHA256 con sal.
+    $salt = New-Object byte[] 16
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($salt) } finally { $rng.Dispose() }
+    $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes(
+        $LocalPassword, $salt, 210000,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { $hash = $kdf.GetBytes(32) } finally { $kdf.Dispose() }
+    $state = [ordered]@{
+        schemaVersion = 1
+        username = $LocalUser
+        passwordMode = $LocalPasswordMode
+        mustChangePassword = [bool]$MustChangePassword
+        passwordHash = [ordered]@{
+            algorithm = "PBKDF2-HMAC-SHA256"
+            iterations = 210000
+            saltBase64 = [Convert]::ToBase64String($salt)
+            hashBase64 = [Convert]::ToBase64String($hash)
+        }
+        deviceSerialNumber = ""
+        computerName = $ComputerName
+        usbMode = ""
+        profileId = ""
+        createdAtUtc = [DateTime]::UtcNow.ToString("o")
+        passwordSavedConfirmed = $false
+        passwordSavedConfirmedAtUtc = $null
+        mustChangeAppliedAtUtc = $null
+    }
+    $stateDir = Split-Path -Parent $LocalAccountStatePath
+    if ($stateDir -and -not (Test-Path $stateDir)) {
+        New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
+    }
+    Set-Content -Path $LocalAccountStatePath `
+        -Value ($state | ConvertTo-Json -Depth 6) -Encoding UTF8
+    Write-Host "Estado de cuenta local sin clave generado en: $LocalAccountStatePath"
+}
+$LocalPassword = $null
 if (-not $NoDiskConfiguration) {
     Write-Warning "autounattend.xml incluye DiskConfiguration: Windows Setup BORRARA el disco $DiskId si lo detecta en la raiz del medio de instalacion."
 }

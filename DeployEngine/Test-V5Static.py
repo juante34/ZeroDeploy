@@ -36,6 +36,9 @@ backup_ps = read("WinPE/ZeroDeploy-Backup.ps1")
 restore_ps = read("WinPE/Restore-ZeroDeployBackup.ps1")
 first_logon = read("WinPE/Run-FirstLogon.cmd")
 licensing_ps = read("WinPE/ZeroDeploy-Licensing.ps1")
+local_account_ps = read("WinPE/Set-ZeroDeployLocalAccount.ps1")
+local_account_readme = read("WinPE/README-LOCAL-ACCOUNT.md")
+unattend_xml = read("WinPE/unattend.xml")
 backup_readme = read("README-BACKUP-V5.md")
 drivers_readme = read("Drivers/README.md")
 
@@ -200,6 +203,87 @@ check("README backup documenta formato y limitaciones",
                                        "Limitaciones", "UsersBackup_Restored",
                                        "no forman parte de la firma v2"]))
 
+# --- Cuenta local: contrato localAccount, puerta de clave guardada ---
+for text in ["localAccount", "passwordMode", "technician", "generated",
+             "temporary", "passwordProtected", "mustChangePassword",
+             "localAccountSignature", "zerodeploy-usb-local-account-v1",
+             "technician-defined", "generated-temporary", "zdla1",
+             "Get-ZDLocalAccountCanonicalBuilder",
+             "zerodeploy-local-account-ikm-v1",
+             "unattend-base64", "Get-ZDLocalAccountPlan",
+             "Resolve-ZDProtectedPassword", "Assert-ZDLocalUsername",
+             "Assert-ZDLocalPassword"]:
+    check(f"cuenta local contrato contiene {text}", text in apply_ps)
+check("sin firma no se acepta clave inyectable en el perfil",
+      "trae una clave local sin firmar" in apply_ps
+      and "generated/temporary sin clave" in apply_ps)
+check("proveedor/usuario sin clave fija del tecnico",
+      "no puede llevar la clave fija del tecnico" in apply_ps
+      and "se fuerza el cambio obligatorio" in apply_ps)
+check("contrato cuenta local validado antes de borrar",
+      apply_ps.index("Get-ZDLocalAccountPlan -Profile $profile")
+      < apply_ps.index("clean\nconvert gpt"))
+check("generated ignora la clave del perfil (unica por despliegue)",
+      "se ignora y se generara una unica" in apply_ps
+      and "New-RandomLocalPassword" in apply_ps)
+check("nunca clave conocida: marcador verificado y sustituido",
+      "no contiene el marcador CHANGE_ME" in apply_ps
+      and '$xmlText -match "CHANGE_ME"' in apply_ps
+      and "NUNCA desplegar esta plantilla tal cual" in unattend_xml
+      and "NUNCA usar esta plantilla tal cual" in auto_text)
+check("usuario del perfil inyectado en unattend",
+      'Replace(">usuario<"' in apply_ps and "<Username>" in apply_ps)
+check("HTA no deja reiniciar sin confirmar clave guardada",
+      'id="confirmPasswordSaved"' in hta
+      and 'id="rebootBtn"' in hta and "disabled" in hta
+      and "validatePasswordSaved" in hta
+      and "passwordSavedConfirmed" in hta
+      and "He guardado la clave en un lugar seguro" in hta)
+check("motor reverifica la confirmacion antes de reiniciar",
+      "reinicio pedido sin confirmar la clave guardada" in apply_ps
+      and "Confirm-ZDLocalPasswordSaved" in apply_ps)
+check("consola exige CLAVE GUARDADA antes de REINICIAR",
+      "CLAVE GUARDADA" in apply_ps
+      and "No se reinicia todavia" in apply_ps
+      and "-RequirePasswordSavedConfirmation" in apply_ps)
+check("clave solo se muestra si se genero en WinPE",
+      "ShowPasswordOnFinal" in apply_ps
+      and "no se muestra" in apply_ps
+      and "passwordBox" in hta)
+check("estado seguro sin clave: hash con sal, serie, usuario y fecha",
+      "local-account-state.json" in apply_ps
+      and "PBKDF2-HMAC-SHA256" in apply_ps
+      and "deviceSerialNumber" in apply_ps
+      and "createdAtUtc" in apply_ps
+      and "passwordSavedConfirmedAtUtc" in apply_ps)
+check("la clave no va a logs WinPE",
+      not re.search(r"Write-WinPELog[^\n]*(\$localPassword|LocalAdminPassword|PasswordPlain)", apply_ps))
+check("SetupComplete aplica cambio obligatorio y ACL con usuario real",
+      "net user \"%ZD_LOCAL_USERNAME%\" /logonpasswordchg:yes" in setup_complete
+      and "ZeroDeploy-LocalAccount.cmd" in setup_complete
+      and "Set-ZeroDeployLocalAccount.ps1" in setup_complete
+      and '"%ZD_LOCAL_USERNAME%:(OI)(CI)M"' in setup_complete
+      and '"usuario:(OI)(CI)M"' not in setup_complete)
+check("script postinstall cuenta local registra sin clave",
+      "net.exe user $username /logonpasswordchg:yes" in local_account_ps
+      and "mustChangeAppliedAtUtc" in local_account_ps
+      and "local-account-state.json" in local_account_ps)
+check("Apply copia script cuenta local y genera variables SetupComplete",
+      "Set-ZeroDeployLocalAccount.ps1" in apply_ps
+      and "ZD_LOCAL_MUST_CHANGE" in apply_ps
+      and "ZD_LOCAL_USERNAME" in apply_ps)
+check("generador autounattend: modos, cambio obligatorio y estado",
+      "LocalPasswordMode" in gen_ps and "MustChangePassword" in gen_ps
+      and "LocalAccountStatePath" in gen_ps
+      and "/logonpasswordchg:yes" in gen_ps
+      and "PBKDF2-HMAC-SHA256" in gen_ps)
+check("README cuenta local documenta contrato y firma",
+      all(s in local_account_readme for s in [
+          "localAccountSignature", "canonicoLocalAccount",
+          "zdla1", "technician-defined", "generated-temporary",
+          "CLAVE GUARDADA", "mustChangePassword",
+          "passwordSavedConfirmed", "Sin contrato"]))
+
 # --- Equilibrio basico de llaves PowerShell ---
 def strip_ps_strings(text):
     """Quita comentarios y strings PowerShell (incl. here-strings) con un
@@ -236,7 +320,8 @@ for name, text in [("Apply", apply_ps), ("Generate-Autounattend", gen_ps),
                    ("Get-ZeroDeployDrivers", drivers_ps), ("Sync", sync_ps),
                    ("Build-WinPE", build_ps), ("ZeroDeploy-Backup", backup_ps),
                    ("Restore-ZeroDeployBackup", restore_ps),
-                   ("ZeroDeploy-Licensing", licensing_ps)]:
+                   ("ZeroDeploy-Licensing", licensing_ps),
+                   ("Set-ZeroDeployLocalAccount", local_account_ps)]:
     stripped = strip_ps_strings(text)
     check(f"Llaves equilibradas {name}", stripped.count("{") == stripped.count("}"),
           f"{stripped.count('{')} vs {stripped.count('}')}")

@@ -317,3 +317,10 @@ BACKUP OPCIONAL DE PERFIL Y DATOS (v5)
   de OneDrive. Si el disco esta cifrado con BitLocker/EFS y no se puede leer,
   WinPE avisa antes de borrar. Restauracion al perfil nuevo tras instalar,
   conservando copia de respaldo.
+
+CLAVE LOCAL 5.2.7
+-----------------
+Define la clave de tecnico en el Builder (DPAPI, no se exporta) o genera
+una temporal y confirma la copia antes de crear el USB. Proveedor/usuario:
+temporal por USB con cambio obligatorio al primer inicio. WinPE no deja
+reiniciar hasta confirmar que la clave esta guardada.

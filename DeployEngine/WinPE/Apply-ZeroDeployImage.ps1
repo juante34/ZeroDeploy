@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Ejecutado dentro de WinPE (X:\).
     - Modo remoto/RMM (existe deploy-meta.json, fase 2, fuera del kit USB):
@@ -17,6 +17,14 @@
     sin confirmacion explicita adicional. Restauracion al perfil nuevo en
     el primer inicio de sesion (Restore-ZeroDeployBackup.ps1), manteniendo
     la copia en C:\UsersBackup_Restored como respaldo.
+    Cuenta local (ver README-LOCAL-ACCOUNT.md): contrato usb-profile.json
+    localAccount (username, passwordMode technician|generated|temporary,
+    passwordProtected|password, mustChangePassword) con firma separada
+    localAccountSignature. Sin firma solo se acepta generado/temporal sin
+    clave en el perfil (nunca una clave conocida inyectable editando el
+    USB). Proveedor/usuario: temporal y cambio obligatorio al primer
+    inicio. La pantalla final no deja reiniciar hasta confirmar que la
+    clave esta guardada (casilla HTA o CLAVE GUARDADA en consola).
 #>
 $ErrorActionPreference = "Stop"
 
@@ -49,6 +57,14 @@ $script:WinPEMode = "workshop"
 $script:WinPEEdition = ""
 $script:WinPEPlanLabel = ""
 $script:WinPELogoPath = ""
+$script:LocalAccountPlan = $null
+$script:LocalAccountCreated = $false
+$script:LocalPasswordSavedConfirmed = $false
+$script:LocalAccountStatePaths = @()
+# Solo contiene la clave cuando hay que mostrarla una vez en la pantalla
+# final (generada/temporal generada aqui). La clave del tecnico o la
+# temporal del perfil nunca se muestra ni se registra.
+$script:LocalAdminPassword = ""
 $script:WinPEStartedAt = Get-Date
 $script:WinPEPhaseIndex = 0
 $script:WinPEPhaseName = "Comprobacion"
@@ -217,6 +233,9 @@ function Invoke-WinPEGui {
     if ($Wait) {
         $proc = Start-Process -FilePath $mshta -ArgumentList "`"$hta`"" -PassThru
         $proc.WaitForExit()
+        # La pantalla final lleva la clave local a mostrar una sola vez en
+        # winpe-ui.json (X:\, RAM): fuera en cuanto la GUI termina.
+        Remove-Item $script:WinPEUiFile -Force -ErrorAction SilentlyContinue
         if (Test-Path $script:WinPEResultFile) {
             try {
                 $parsed = Get-Content $script:WinPEResultFile -Raw | ConvertFrom-Json
@@ -256,13 +275,34 @@ function Start-WinPEProgressGui {
 }
 
 function Wait-InWinPE {
-    param([string]$Reason = "")
+    param(
+        [string]$Reason = "",
+        [bool]$RequirePasswordSavedConfirmation = $false
+    )
     Write-Host ""
     Write-Host "El equipo NO se reiniciara ni se apagara automaticamente." -ForegroundColor Yellow
     if ($Reason) { Write-Host $Reason }
+    if ($RequirePasswordSavedConfirmation -and -not $script:LocalPasswordSavedConfirmed) {
+        Write-Host "ANTES DE REINICIAR: guarda la clave local mostrada arriba en un lugar seguro." -ForegroundColor Yellow
+        Write-Host "Sin esa clave no podras iniciar sesion tras el reinicio y no se puede recuperar." -ForegroundColor Yellow
+    }
     while ($true) {
-        $answer = Read-Host "Escribe REINICIAR para reiniciar ahora, o SALIR para quedarte en la consola WinPE"
+        $prompt = if ($RequirePasswordSavedConfirmation -and -not $script:LocalPasswordSavedConfirmed) {
+            "Escribe CLAVE GUARDADA cuando la hayas guardado, o SALIR para quedarte en la consola WinPE"
+        } else {
+            "Escribe REINICIAR para reiniciar ahora, o SALIR para quedarte en la consola WinPE"
+        }
+        $answer = Read-Host $prompt
+        if ($answer -match '^(?i)CLAVE GUARDADA$') {
+            Confirm-ZDLocalPasswordSaved
+            Write-Host "Confirmacion registrada. Ya puedes reiniciar." -ForegroundColor Green
+            continue
+        }
         if ($answer -match '^(?i)REINICIAR$') {
+            if ($RequirePasswordSavedConfirmation -and -not $script:LocalPasswordSavedConfirmed) {
+                Write-Host "No se reinicia todavia: primero guarda la clave local y escribe CLAVE GUARDADA." -ForegroundColor Yellow
+                continue
+            }
             & wpeutil.exe reboot
             return
         }
@@ -271,6 +311,22 @@ function Wait-InWinPE {
             return
         }
         Write-Host "Opcion no valida."
+    }
+}
+
+function Get-LocalAccountFinalUi {
+    # Datos de la cuenta local para la pantalla final HTA. La clave solo
+    # viaja a la GUI si se genero aqui y hay que mostrarla una vez; la del
+    # tecnico/temporal del perfil ya la tiene quien creo el USB.
+    if (-not $script:LocalAccountPlan -or -not $script:LocalAccountCreated) { return $null }
+    $plan = $script:LocalAccountPlan
+    return [ordered]@{
+        username = [string]$plan.Username
+        passwordMode = [string]$plan.PasswordMode
+        mustChangePassword = [bool]$plan.MustChangePassword
+        showPassword = [bool]$plan.ShowPasswordOnFinal
+        password = if ($plan.ShowPasswordOnFinal) { [string]$script:LocalAdminPassword } else { "" }
+        requiresSavedConfirmation = $true
     }
 }
 
@@ -296,13 +352,24 @@ function Show-WinPEFinalScreen {
         phases = $script:WinPEPhases
         device = $script:WinPEDevice
         summary = $Summary
+        localAccount = (Get-LocalAccountFinalUi)
         log = ($script:WinPELogLines -join "`r`n")
     }
+    $requireSavedConfirmation = [bool]($ui.localAccount -and $ui.localAccount.requiresSavedConfirmation)
     $result = Invoke-WinPEGui -UiObject $ui -Wait
+    if ($result -and $result.passwordSavedConfirmed -eq $true) {
+        Confirm-ZDLocalPasswordSaved
+    }
     if ($Screen -eq "success" -and $result -and $result.action -eq "reboot") {
-        Write-WinPELog "El usuario ha pulsado Reiniciar ahora. Reiniciando a Windows..."
-        & wpeutil.exe reboot
-        return
+        if ($requireSavedConfirmation -and -not $script:LocalPasswordSavedConfirmed) {
+            # Defensa en profundidad: un resultado HTA manipulado o una GUI
+            # antigua no puede saltarse la confirmacion de clave guardada.
+            Write-WinPELog "AVISO: reinicio pedido sin confirmar la clave guardada; se exige la confirmacion en consola."
+        } else {
+            Write-WinPELog "El usuario ha pulsado Reiniciar ahora. Reiniciando a Windows..."
+            & wpeutil.exe reboot
+            return
+        }
     }
     if ($Screen -eq "success") {
         Write-Host ""
@@ -313,8 +380,11 @@ function Show-WinPEFinalScreen {
         Write-Host ""
         Write-Host "El despliegue se ha detenido. No se ha reiniciado ni apagado el equipo." -ForegroundColor Red
         Write-Host $ErrorMessage
+        if ($requireSavedConfirmation) {
+            foreach ($row in $Summary) { Write-Host "$($row.label): $($row.value)" }
+        }
     }
-    Wait-InWinPE
+    Wait-InWinPE -RequirePasswordSavedConfirmation $requireSavedConfirmation
 }
 
 function ConvertTo-Base64Url {
@@ -615,6 +685,12 @@ function Read-AndVerifyUsbProfile {
         $script:UsbBackupVerified = $true
     }
 
+    # Cuenta local: contrato/firma/clave se validan aqui, antes de la GUI
+    # y de cualquier borrado. Un localAccount invalido aborta sin borrar.
+    $script:LocalAccountPlan = Get-ZDLocalAccountPlan -Profile $profile `
+        -UsbMode ([string]$profile.mode) -ProfileCanonical $canonical `
+        -PublicKeyPath $publicKeyPath
+
     $profileHash = (Get-FileHash -Path $profilePath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ([string]$usage.profileId -ne [string]$profile.profileId -or
         ([string]$usage.profileSha256).ToLowerInvariant() -ne $profileHash) {
@@ -694,6 +770,7 @@ function Read-AndVerifyUsbProfile {
         ProfileHash = $profileHash
         UsbIdHash = $usbIdHash
         Entitlement = $entitlement
+        LocalAccountPlan = $script:LocalAccountPlan
     }
 }
 
@@ -795,6 +872,539 @@ function New-RandomLocalPassword {
         $password = -join ($bytes | ForEach-Object { $chars[[int]$_ % $chars.Length] })
         return ("Zd!" + $password)
     } finally { $rng.Dispose() }
+}
+
+# ------------------------------------------------- cuenta local (contrato)
+# Contrato de usb-profile.json (documentado en README-LOCAL-ACCOUNT.md):
+#   "localAccount": {
+#     "username": "ZeroDeploy",
+#     "passwordMode": "technician-defined" | "generated-temporary",
+#     "passwordProtected": "zdla1.<salt>.<iv>.<ciphertext>.<mac>",
+#     "mustChangePassword": true|false
+#   },
+#   "localAccountSignature": "<RSA-SHA256 base64, misma clave del perfil>"
+# Lectura tolerante de variantes: technician|generated|temporary,
+# passwordProtected unattend-base64 y password en claro solo si va firmado.
+# La firma v2 del perfil NO cubre localAccount (como pasaba con backup),
+# asi que la clave viaja con firma separada sobre:
+#   canonicoPerfilV2 + "." + canonicoLocalAccountV1
+# Sin localAccountSignature solo se acepta generated/temporary SIN clave
+# en el perfil: editar el USB no puede inyectar una clave conocida.
+function Get-ZDPropertyValue {
+    param($Object, [string[]]$Names)
+    if (-not $Object) { return $null }
+    foreach ($name in $Names) {
+        $prop = $Object.PSObject.Properties[$name]
+        if ($prop -and $null -ne $prop.Value -and [string]$prop.Value -ne "") {
+            return $prop.Value
+        }
+    }
+    return $null
+}
+
+function Assert-ZDLocalUsername {
+    # Mismas reglas que el Builder (LocalAccountConfig.IsValidUsername).
+    param([string]$Username)
+    $reserved = @("administrator", "administrador", "guest", "invitado",
+        "defaultaccount", "wdagutilityaccount", "system", "localsystem",
+        "networkservice", "localservice", "everyone", "users",
+        "administrators", "administradores", "none", "default")
+    if ([string]::IsNullOrWhiteSpace($Username) -or $Username.Length -gt 20 -or
+        $Username -match '^[. ]+$' -or $Username.EndsWith(".") -or
+        $Username -match '[\x00-\x1F\\/\[\]:;|=,+*?<>@"]' -or
+        $reserved -contains $Username.ToLowerInvariant()) {
+        throw "El usuario local del perfil USB no es valido ('$Username'): 1-20 caracteres, sin \ / [ ] : ; | = , + * ? < > @ ni comillas, sin terminar en punto y no reservado. No se ha borrado nada."
+    }
+}
+
+function Assert-ZDLocalPassword {
+    param([string]$Password, [string]$Username)
+    $known = @("change_me", "password", "contrasena", "12345678", "123456789",
+        "qwerty123", "usuario", "zerodeploy", "admin123", "administrador",
+        "letmein123", "temporal", "temporary")
+    $classes = 0
+    if ($Password -cmatch '[a-z]') { $classes++ }
+    if ($Password -cmatch '[A-Z]') { $classes++ }
+    if ($Password -match '[0-9]') { $classes++ }
+    if ($Password -match '[^A-Za-z0-9]') { $classes++ }
+    if ([string]::IsNullOrEmpty($Password) -or $Password.Length -lt 8 -or
+        $Password.Length -gt 127 -or
+        $known -contains $Password.ToLowerInvariant() -or
+        $Password.ToLowerInvariant() -eq $Username.ToLowerInvariant() -or
+        ($classes -lt 2 -and $Password.Length -lt 14)) {
+        throw "La clave local del perfil USB no cumple la politica minima (8-127 caracteres, no conocida ni igual al usuario, y al menos 2 tipos de caracteres o 14+ caracteres). Vuelve a crear el USB con el Builder. No se ha borrado nada."
+    }
+}
+
+function ConvertTo-ZDPasswordProtectedText {
+    # Normaliza passwordProtected (string u objeto (scheme, value)) a
+    # "esquema:valor" para firma y decodificacion. Cadena vacia si ausente.
+    param($Value)
+    if ($null -eq $Value) { return "" }
+    if ($Value -is [string]) { return $Value.Trim() }
+    $scheme = Get-ZDPropertyValue $Value @("scheme", "encoding", "format", "type")
+    $data = Get-ZDPropertyValue $Value @("value", "data", "cipherText", "protectedValue", "text")
+    if ($scheme -and $data) {
+        return (([string]$scheme).Trim().ToLowerInvariant() + ":" + ([string]$data).Trim())
+    }
+    throw "El campo passwordProtected del perfil USB tiene un formato no reconocido. No se ha borrado nada."
+}
+
+function ConvertFrom-ZDBase64Url {
+    param([string]$Value)
+    $text = $Value.Replace("-", "+").Replace("_", "/")
+    switch ($text.Length % 4) {
+        2 { $text += "==" }
+        3 { $text += "=" }
+        0 { }
+        default { throw "base64url no valido en passwordProtected." }
+    }
+    return [Convert]::FromBase64String($text)
+}
+
+function Resolve-ZDProtectedPassword {
+    # Formato del Builder: "zdla1.<salt>.<iv>.<ciphertext>.<mac>"
+    # (base64url): AES-256-CBC + HMAC-SHA256 encrypt-then-MAC, claves
+    # HKDF-SHA256 derivadas de la clave publica de firma fijada en
+    # boot.wim y datos asociados profileId|usbMode|usuario|modo|cambio.
+    # Limitacion offline documentada: quien posee el USB y extrae
+    # boot.wim puede descifrarla; protege de lectura en claro y la
+    # firma+MAC detectan manipulacion. Ver README-LOCAL-ACCOUNT.md.
+    # Variantes toleradas: unattend-base64 (ofuscado Windows),
+    # base64-utf16le/base64-utf8. DPAPI/RSA no descifrables en WinPE se
+    # rechazan antes de borrar, nunca se sustituyen por una conocida.
+    param([string]$Protected, $Plan = $null)
+    $text = $Protected.Trim()
+    if ($text.StartsWith("zdla1.")) {
+        if (-not $Plan -or -not $Plan.PublicKeyPath -or
+            -not (Test-Path $Plan.PublicKeyPath)) {
+            throw "La clave local zdla1 del perfil USB no se puede descifrar sin la clave publica fijada en WinPE. No se ha borrado nada."
+        }
+        $parts = $text.Split(".")
+        if ($parts.Count -ne 5) {
+            throw "passwordProtected no tiene el formato zdla1 esperado. No se ha borrado nada."
+        }
+        try {
+            $salt = ConvertFrom-ZDBase64Url $parts[1]
+            $iv = ConvertFrom-ZDBase64Url $parts[2]
+            $ciphertext = ConvertFrom-ZDBase64Url $parts[3]
+            $mac = ConvertFrom-ZDBase64Url $parts[4]
+        } catch {
+            throw "passwordProtected zdla1 contiene base64url no valido. No se ha borrado nada."
+        }
+        if ($salt.Length -ne 16 -or $iv.Length -ne 16 -or
+            $ciphertext.Length -eq 0 -or ($ciphertext.Length % 16) -ne 0 -or
+            $mac.Length -ne 32) {
+            throw "passwordProtected zdla1 esta truncado o corrupto. No se ha borrado nada."
+        }
+        $builderMode = if ($Plan.RawPasswordMode -eq "generated-temporary") {
+            "generated-temporary"
+        } else { "technician-defined" }
+        $mustForData = if ($null -ne $Plan.MustChangeDeclared) {
+            [bool]$Plan.MustChangeDeclared
+        } else { [bool]$Plan.MustChangePassword }
+        $associated = @("zerodeploy-usb-local-account-v1",
+            [string]$Plan.ProfileId,
+            ([string]$Plan.UsbMode).Trim().ToLowerInvariant(),
+            [string]$Plan.Username, $builderMode,
+            $(if ($mustForData) { "1" } else { "0" })) -join "|"
+        $publicKeyBlob = [Convert]::FromBase64String(
+            (Get-Content $Plan.PublicKeyPath -Raw).Trim())
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $ikmInput = [byte[]]([System.Text.Encoding]::UTF8.GetBytes(
+                "zerodeploy-local-account-ikm-v1`0") + $publicKeyBlob)
+            $ikm = $sha.ComputeHash($ikmInput)
+        } finally { $sha.Dispose() }
+        $hmacExtract = New-Object System.Security.Cryptography.HMACSHA256(, $salt)
+        try { $prk = $hmacExtract.ComputeHash($ikm) }
+        finally { $hmacExtract.Dispose() }
+        $info = [System.Text.Encoding]::UTF8.GetBytes($associated)
+        $okm = New-Object byte[] 64
+        $previous = New-Object byte[] 0
+        $offset = 0
+        for ($counter = 1; $offset -lt 64; $counter++) {
+            $hmacExpand = New-Object System.Security.Cryptography.HMACSHA256(, $prk)
+            try {
+                $previous = $hmacExpand.ComputeHash(
+                    [byte[]]($previous + $info + [byte[]]@([byte]$counter)))
+            } finally { $hmacExpand.Dispose() }
+            $take = [math]::Min($previous.Length, 64 - $offset)
+            [Array]::Copy($previous, 0, $okm, $offset, $take)
+            $offset += $take
+        }
+        $encKey = [byte[]]$okm[0..31]
+        $macKey = [byte[]]$okm[32..63]
+        $hmacMac = New-Object System.Security.Cryptography.HMACSHA256(, $macKey)
+        try {
+            $macInput = [byte[]]([System.Text.Encoding]::UTF8.GetBytes(
+                $associated + "|") + $salt + $iv + $ciphertext)
+            $expectedMac = $hmacMac.ComputeHash($macInput)
+        } finally { $hmacMac.Dispose() }
+        $macOk = $true
+        for ($i = 0; $i -lt 32; $i++) {
+            if ($mac[$i] -ne $expectedMac[$i]) { $macOk = $false }
+        }
+        if (-not $macOk) {
+            throw "passwordProtected no supera la verificacion HMAC: perfil manipulado o datos asociados distintos. No se ha borrado nada."
+        }
+        $aes = [System.Security.Cryptography.Aes]::Create()
+        try {
+            $aes.KeySize = 256
+            $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+            $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+            $aes.Key = $encKey
+            $aes.IV = $iv
+            $decryptor = $aes.CreateDecryptor()
+            try {
+                $plain = $decryptor.TransformFinalBlock(
+                    $ciphertext, 0, $ciphertext.Length)
+            } catch {
+                throw "No se pudo descifrar la clave local zdla1 del perfil USB. No se ha borrado nada."
+            } finally { $decryptor.Dispose() }
+            return [System.Text.Encoding]::UTF8.GetString($plain)
+        } finally { $aes.Dispose() }
+    }
+    $scheme = ""
+    $data = $text
+    if ($text -match '^([A-Za-z0-9_-]+):(.+)$') {
+        $scheme = $Matches[1].ToLowerInvariant()
+        $data = $Matches[2].Trim()
+    }
+    if ($scheme -in @("dpapi", "dpapi-user", "dpapi-machine", "rsa", "rsa-oaep")) {
+        throw "La clave local del perfil USB usa proteccion '$scheme', que WinPE no puede descifrar en este equipo. Vuelve a crear el USB con el Builder. No se ha borrado nada."
+    }
+    try { $bytes = [Convert]::FromBase64String($data) }
+    catch { throw "La clave local protegida del perfil USB no es base64 valido. No se ha borrado nada." }
+    if ($scheme -eq "base64-utf8") {
+        return [System.Text.Encoding]::UTF8.GetString($bytes)
+    }
+    if ($scheme -in @("", "unattend-base64", "base64-utf16le", "unattend")) {
+        $decoded = [System.Text.Encoding]::Unicode.GetString($bytes)
+        if ($decoded.EndsWith("Password")) {
+            return $decoded.Substring(0, $decoded.Length - "Password".Length)
+        }
+        if ($scheme -eq "base64-utf16le") { return $decoded }
+        throw "La clave local protegida del perfil USB no tiene el formato unattend-base64 esperado. No se ha borrado nada."
+    }
+    throw "La clave local del perfil USB usa un esquema de proteccion no reconocido ('$scheme'). No se ha borrado nada."
+}
+
+function Get-ZDLocalAccountCanonical {
+    param([string]$Username, [string]$PasswordMode,
+          [string]$PasswordProtectedText, [string]$PasswordPlain,
+          $MustChangePassword)
+    $must = if ($null -eq $MustChangePassword) { "" }
+            elseif ([bool]$MustChangePassword) { "true" } else { "false" }
+    $fields = @(
+        "zerodeploy-usb-local-account-v1",
+        $Username,
+        $PasswordMode,
+        $PasswordProtectedText,
+        $PasswordPlain,
+        $must
+    )
+    return (($fields | ForEach-Object { ConvertTo-Base64Url $_ }) -join ".")
+}
+
+function Get-ZDLocalAccountCanonicalBuilder {
+    # Canonico exacto del Builder (UsbLocalAccountProtector): modo tal
+    # cual viaja (technician-defined/generated-temporary) y cambio 1/0.
+    param([string]$Username, [string]$RawPasswordMode,
+          [string]$PasswordProtectedText, $MustChangePassword)
+    $fields = @(
+        "zerodeploy-usb-local-account-v1",
+        $Username,
+        $RawPasswordMode,
+        $PasswordProtectedText,
+        $(if ([bool]$MustChangePassword) { "1" } else { "0" })
+    )
+    return (($fields | ForEach-Object { ConvertTo-Base64Url $_ }) -join ".")
+}
+
+function Get-ZDLocalAccountPlan {
+    # Lee localAccount de forma tolerante y devuelve el plan de cuenta.
+    # Se llama ANTES de la GUI/borrado: cualquier contrato invalido,
+    # firma mala o clave no descifrable aborta sin borrar nada.
+    param(
+        $Profile,
+        [string]$UsbMode = "workshop",
+        [string]$ProfileCanonical = "",
+        [string]$PublicKeyPath = ""
+    )
+    $isSupplierOrEndUser = ($UsbMode -in @("supplier", "enduser"))
+    $plan = [PSCustomObject]@{
+        Username = "usuario"
+        PasswordMode = "generated"
+        MustChangePassword = [bool]$isSupplierOrEndUser
+        HasProfilePassword = $false
+        PasswordProtectedText = ""
+        PasswordPlain = ""
+        Signed = $false
+        ShowPasswordOnFinal = $true
+        Source = "default-generated"
+        RawPasswordMode = "generated"
+        ProfileId = if ($Profile -and $Profile.profileId) { [string]$Profile.profileId } else { "" }
+        UsbMode = $UsbMode
+        PublicKeyPath = $PublicKeyPath
+        MustChangeDeclared = $null
+    }
+    $local = if ($Profile) { $Profile.PSObject.Properties["localAccount"] } else { $null }
+    if (-not $local -or $null -eq $local.Value) {
+        Write-WinPELog "Cuenta local: sin localAccount en el perfil; usuario 'usuario', clave aleatoria por despliegue$(if ($isSupplierOrEndUser) { ', temporal con cambio obligatorio al primer inicio' } else { '' })."
+        return $plan
+    }
+    $account = $local.Value
+    if ($account -is [string] -or $account -is [System.Array]) {
+        throw "localAccount del perfil USB debe ser un objeto (username, passwordMode, passwordProtected, mustChangePassword). No se ha borrado nada."
+    }
+
+    $usernameRaw = Get-ZDPropertyValue $account @("username", "userName", "name")
+    if ($usernameRaw) { $plan.Username = ([string]$usernameRaw).Trim() }
+    Assert-ZDLocalUsername $plan.Username
+
+    $modeRaw = Get-ZDPropertyValue $account @("passwordMode", "mode")
+    $rawMode = if ($modeRaw) { ([string]$modeRaw).Trim().ToLowerInvariant() } else { "generated" }
+    $plan.RawPasswordMode = $rawMode
+    $mode = switch ($rawMode) {
+        "tech" { "technician"; break }
+        "technician" { "technician"; break }
+        "technician-defined" { "technician"; break }
+        "random" { "generated"; break }
+        "generated" { "generated"; break }
+        "temp" { "temporary"; break }
+        "temporary" { "temporary"; break }
+        "generated-temporary" { "generated-temporary"; break }
+        default {
+            throw "El modo de clave local del perfil USB no es valido ('$modeRaw'): usa technician-defined o generated-temporary. No se ha borrado nada."
+        }
+    }
+    $plan.PasswordMode = $mode
+
+    $mustRaw = Get-ZDPropertyValue $account @("mustChangePassword", "mustChange", "changePasswordAtFirstLogon")
+    $mustDeclared = $null
+    if ($null -ne $mustRaw) {
+        $mustDeclared = if ($mustRaw -is [bool]) { [bool]$mustRaw }
+            elseif ([string]$mustRaw -match '^(?i)true|1|yes|si$') { $true }
+            elseif ([string]$mustRaw -match '^(?i)false|0|no$') { $false }
+            else { throw "mustChangePassword del perfil USB no es un booleano valido. No se ha borrado nada." }
+        $plan.MustChangePassword = [bool]$mustDeclared
+        $plan.MustChangeDeclared = [bool]$mustDeclared
+    }
+
+    $plan.PasswordProtectedText = ConvertTo-ZDPasswordProtectedText `
+        (Get-ZDPropertyValue $account @("passwordProtected", "protectedPassword"))
+    $plainRaw = Get-ZDPropertyValue $account @("password")
+    # La clave en claro no se recorta: los espacios pueden ser parte de ella.
+    $plan.PasswordPlain = if ($null -ne $plainRaw) { [string]$plainRaw } else { "" }
+    $plan.HasProfilePassword = [bool]($plan.PasswordProtectedText -or $plan.PasswordPlain)
+
+    # Firma separada (misma clave RSA del Builder que firma el perfil).
+    $signatureRaw = Get-ZDPropertyValue $Profile @("localAccountSignature")
+    if ($signatureRaw) {
+        if (-not $ProfileCanonical -or -not $PublicKeyPath -or -not (Test-Path $PublicKeyPath)) {
+            throw "El perfil USB trae localAccount firmado pero WinPE no puede verificarlo. No se ha borrado nada."
+        }
+        $algorithmRaw = Get-ZDPropertyValue $Profile @("localAccountSignatureAlgorithm")
+        if ($algorithmRaw -and [string]$algorithmRaw -notin @(
+                "RS256-PKCS1-CSPBLOB", "RS256", "RSA-SHA256")) {
+            throw "El algoritmo de firma de la cuenta local no es reconocido ('$algorithmRaw'). No se ha borrado nada."
+        }
+        $mustForCanonical = if ($null -ne $mustDeclared) {
+            [bool]$mustDeclared
+        } else { [bool]$plan.MustChangePassword }
+        $canonicalCandidates = @(
+            (Get-ZDLocalAccountCanonicalBuilder -Username $plan.Username `
+                -RawPasswordMode $rawMode `
+                -PasswordProtectedText $plan.PasswordProtectedText `
+                -MustChangePassword $mustForCanonical),
+            (Get-ZDLocalAccountCanonical -Username $plan.Username `
+                -PasswordMode $mode -PasswordProtectedText $plan.PasswordProtectedText `
+                -PasswordPlain $plan.PasswordPlain -MustChangePassword $mustDeclared)
+        )
+        $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider
+        try {
+            $rsa.ImportCspBlob([Convert]::FromBase64String((Get-Content $PublicKeyPath -Raw).Trim()))
+            $signatureBytes = [Convert]::FromBase64String([string]$signatureRaw)
+            $valid = $false
+            foreach ($localCanonical in $canonicalCandidates) {
+                if ($rsa.VerifyData(
+                        [System.Text.Encoding]::ASCII.GetBytes($ProfileCanonical + "." + $localCanonical),
+                        [System.Security.Cryptography.CryptoConfig]::MapNameToOID("SHA256"),
+                        $signatureBytes)) {
+                    $valid = $true
+                    break
+                }
+            }
+        } catch {
+            throw "No se pudo verificar la firma de la cuenta local del perfil USB. No se ha borrado nada."
+        } finally { $rsa.Dispose() }
+        if (-not $valid) {
+            throw "La firma de la cuenta local del perfil USB no es valida: localAccount ha sido modificado. No se ha borrado nada."
+        }
+        $plan.Signed = $true
+    }
+
+    if ($mode -eq "generated" -and $plan.HasProfilePassword) {
+        # Generada significa unica por despliegue: la clave del perfil se
+        # ignora y se borra de memoria, nunca se reutiliza entre equipos.
+        Write-WinPELog "AVISO: localAccount generated trae clave en el perfil; se ignora y se generara una unica para este equipo."
+        $plan.PasswordProtectedText = ""
+        $plan.PasswordPlain = ""
+        $plan.HasProfilePassword = $false
+    }
+    if ($plan.HasProfilePassword -and -not $plan.Signed) {
+        throw "El perfil USB trae una clave local sin firmar (localAccountSignature). Por seguridad no se acepta una clave inyectable editando usb-profile.json: vuelve a crear el USB con el Builder o usa passwordMode generated/temporary sin clave. No se ha borrado nada."
+    }
+    if ($mode -eq "technician" -and -not $plan.HasProfilePassword) {
+        throw "localAccount technician-defined no trae clave firmada (passwordProtected). Vuelve a crear el USB con el Builder o usa generated-temporary. No se ha borrado nada."
+    }
+    if ($isSupplierOrEndUser -and $mode -eq "technician") {
+        throw "Un USB de proveedor/usuario no puede llevar la clave fija del tecnico: usa passwordMode generated-temporary, con cambio obligatorio al primer inicio. No se ha borrado nada."
+    }
+    if ($mode -eq "temporary") {
+        # Temporal implica cambio obligatorio, lo declare o no el perfil.
+        $plan.MustChangePassword = $true
+    }
+    if ($isSupplierOrEndUser -and -not $plan.MustChangePassword) {
+        Write-WinPELog "AVISO: proveedor/usuario con mustChangePassword=false; se fuerza el cambio obligatorio al primer inicio."
+        $plan.MustChangePassword = $true
+    }
+    if ($plan.HasProfilePassword) {
+        # Validar ahora (descifrable + politica) para no descubrirlo tras
+        # borrar el disco. La clave no se registra en ningun log.
+        $probe = if ($plan.PasswordProtectedText) {
+            Resolve-ZDProtectedPassword $plan.PasswordProtectedText $plan
+        } else { $plan.PasswordPlain }
+        try { Assert-ZDLocalPassword $probe $plan.Username }
+        finally { $probe = $null }
+        if ($plan.PasswordPlain -and -not $plan.PasswordProtectedText) {
+            Write-WinPELog "AVISO: la clave local viaja en claro en usb-profile.json (firmada). El Builder deberia emitir passwordProtected."
+        }
+    }
+    # La temporal se muestra una vez en la pantalla final (aunque el
+    # Builder ya pidiera confirmarla al crear el USB: quien instala
+    # puede ser otra persona); la del tecnico nunca se expone aqui.
+    $plan.ShowPasswordOnFinal = (-not $plan.HasProfilePassword) -or
+        ($mode -in @("temporary", "generated-temporary"))
+    $plan.Source = if ($plan.Signed) { "profile-signed" } else { "profile-unsigned-generated" }
+    Write-WinPELog "Cuenta local: usuario '$($plan.Username)', modo $mode, cambio obligatorio al primer inicio: $(if ($plan.MustChangePassword) { 'si' } else { 'no' }) (clave no registrada)."
+    return $plan
+}
+
+function Resolve-ZDLocalAccountPassword {
+    param($Plan)
+    if ($Plan.HasProfilePassword) {
+        $password = if ($Plan.PasswordProtectedText) {
+            Resolve-ZDProtectedPassword $Plan.PasswordProtectedText $Plan
+        } else { [string]$Plan.PasswordPlain }
+        Assert-ZDLocalPassword $password $Plan.Username
+        return $password
+    }
+    return (New-RandomLocalPassword)
+}
+
+function Get-ZDLocalPasswordHashRecord {
+    # Registro auditable sin guardar la clave: PBKDF2-HMAC-SHA256 con sal
+    # aleatoria por despliegue. Sirve para comprobar a posteriori que
+    # clave se entrego sin que el estado permita recuperarla.
+    param([string]$Password)
+    $salt = New-Object byte[] 16
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($salt) } finally { $rng.Dispose() }
+    $iterations = 210000
+    $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes(
+        $Password, $salt, $iterations,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { $hash = $kdf.GetBytes(32) } finally { $kdf.Dispose() }
+    return [ordered]@{
+        algorithm = "PBKDF2-HMAC-SHA256"
+        iterations = $iterations
+        saltBase64 = [Convert]::ToBase64String($salt)
+        hashBase64 = [Convert]::ToBase64String($hash)
+    }
+}
+
+function Write-ZDLocalAccountState {
+    # Estado seguro en el destino (sin clave): usuario, modo, hash con
+    # sal, serie del equipo y fecha. SetupComplete lo lee (via el .cmd de
+    # variables generado y Set-ZeroDeployLocalAccount.ps1) para aplicar
+    # net user /logonpasswordchg:yes y las ACL con el usuario real.
+    param(
+        [string]$TargetLetter,
+        $Plan,
+        [string]$Password,
+        [string]$ComputerName = "",
+        [string]$UsbMode = "",
+        [string]$ProfileId = ""
+    )
+    $serial = ""
+    try { $serial = ([string]$script:WinPEDevice.serialNumber).Trim() } catch { }
+    $state = [ordered]@{
+        schemaVersion = 1
+        username = [string]$Plan.Username
+        passwordMode = [string]$Plan.PasswordMode
+        mustChangePassword = [bool]$Plan.MustChangePassword
+        passwordHash = (Get-ZDLocalPasswordHashRecord $Password)
+        deviceSerialNumber = $serial
+        computerName = $ComputerName
+        usbMode = $UsbMode
+        profileId = $ProfileId
+        createdAtUtc = [DateTime]::UtcNow.ToString("o")
+        passwordSavedConfirmed = $false
+        passwordSavedConfirmedAtUtc = $null
+        mustChangeAppliedAtUtc = $null
+    }
+    $json = $state | ConvertTo-Json -Depth 6
+    $paths = @()
+    foreach ($dir in @("${TargetLetter}:\ProgramData\ZeroDeploy",
+                       "${TargetLetter}:\ZeroDeploy")) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $path = Join-Path $dir "local-account-state.json"
+        Set-Content -Path $path -Value $json -Encoding UTF8
+        $paths += $path
+    }
+    # Variables para SetupComplete.cmd. Usuario validado sin comillas ni
+    # caracteres de control; forma set "VAR=..." y % duplicado para que
+    # un usuario con espacios o simbolos no rompa ni inyecte en el .cmd.
+    $scriptsDir = "${TargetLetter}:\Windows\Setup\Scripts"
+    New-Item -ItemType Directory -Path $scriptsDir -Force | Out-Null
+    $cmdUsername = ([string]$Plan.Username).Replace("%", "%%")
+    $vars = @(
+        "@echo off",
+        "REM Generado por ZeroDeploy WinPE. Sin clave: solo usuario y cambio obligatorio.",
+        "set `"ZD_LOCAL_USERNAME=$cmdUsername`"",
+        "set `"ZD_LOCAL_MUST_CHANGE=$(if ($Plan.MustChangePassword) { '1' } else { '0' })`""
+    )
+    Set-Content -Path (Join-Path $scriptsDir "ZeroDeploy-LocalAccount.cmd") `
+        -Value $vars -Encoding ASCII
+    $script:LocalAccountStatePaths = $paths
+    $script:LocalAccountCreated = $true
+    Write-WinPELog "Estado de cuenta local registrado sin clave (usuario '$($Plan.Username)', serie '$serial', hash PBKDF2 con sal)."
+    return $state
+}
+
+function Confirm-ZDLocalPasswordSaved {
+    # Registra la confirmacion de clave guardada en el estado del destino
+    # antes de permitir el reinicio. Nunca escribe la clave.
+    if ($script:LocalPasswordSavedConfirmed) { return }
+    $script:LocalPasswordSavedConfirmed = $true
+    $confirmedAt = [DateTime]::UtcNow.ToString("o")
+    foreach ($path in @($script:LocalAccountStatePaths)) {
+        try {
+            if (-not (Test-Path $path)) { continue }
+            $state = Get-Content $path -Raw | ConvertFrom-Json
+            $state | Add-Member -NotePropertyName passwordSavedConfirmed `
+                -NotePropertyValue $true -Force
+            $state | Add-Member -NotePropertyName passwordSavedConfirmedAtUtc `
+                -NotePropertyValue $confirmedAt -Force
+            Set-Content -Path $path -Value ($state | ConvertTo-Json -Depth 6) -Encoding UTF8
+        } catch {
+            Write-WinPELog "AVISO: no se pudo registrar la confirmacion de clave guardada en $path."
+        }
+    }
+    $username = if ($script:LocalAccountPlan) { [string]$script:LocalAccountPlan.Username } else { "" }
+    Write-WinPELog "Clave local confirmada como guardada por el usuario (cuenta '$username', $confirmedAt UTC; la clave no se registra)."
 }
 
 
@@ -1200,7 +1810,6 @@ function Show-UsbWinPEPrompt {
 $script:UsbUseReserved = $false
 $script:DiskCleanStarted = $false
 $script:UsbBackupVerified = $false
-$script:LocalAdminPassword = ""
 $script:TargetDiskNumber = -1
 try {
 # Modulo de licencias desde boot.wim (nunca desde el USB editable). Se
@@ -1248,6 +1857,16 @@ $isRemoteMode = $remoteAllowed -and (Test-Path $metaFile)
 if ((Test-Path $metaFile) -and -not $remoteAllowed) {
     Write-WinPELog "AVISO: deploy-meta.json presente pero el modo remoto no esta autorizado en este WinPE (kit USB); se ignora y se exige perfil USB firmado."
 }
+# Sin unattend/SetupComplete no hay cuenta local segura ni cambio
+# obligatorio: se comprueba ahora, con el disco todavia intacto.
+$earlyUnattend = Join-Path $stageRoot "unattend.xml"
+if (-not (Test-Path $earlyUnattend)) {
+    $earlyUnattend = Join-Path $stageRoot "WinPE\unattend.xml"
+}
+if (-not (Test-Path $earlyUnattend) -or
+    -not (Test-Path (Join-Path $stageRoot "WinPE\SetupComplete.cmd"))) {
+    throw "El paquete esta incompleto (faltan unattend.xml o WinPE\SetupComplete.cmd): sin ellos no se puede crear la cuenta local segura. Vuelve a crear el USB con el Builder. No se ha borrado nada."
+}
 $chosenName = ""
 $saveUsbData = $false
 $selectedUsbUsers = @()
@@ -1276,6 +1895,10 @@ if ($isRemoteMode) {
     $script:WinPEMode = "remote"
     $meta = Get-Content $metaFile -Raw | ConvertFrom-Json
     $chosenName = $meta.targetComputerName
+    # Remoto/RMM: mismo contrato tolerante si deploy-meta.json trae
+    # localAccount, pero sin firma solo generated/temporary sin clave.
+    # Por defecto clave aleatoria mostrada una vez en la pantalla final.
+    $script:LocalAccountPlan = Get-ZDLocalAccountPlan -Profile $meta -UsbMode "workshop"
     [void](Get-WinPEDeviceInfo -TargetDiskText "Particion Windows existente")
     Start-WinPEProgressGui
     Set-WinPEProgress "Preparando despliegue remoto" 8 "Modo remoto detectado. Preparando la particion de Windows..."
@@ -1773,6 +2396,14 @@ if ($isRemoteMode -and (Test-Path $metaFile)) {
             restoreMode = if ($backupPolicy) { [string]$backupPolicy.RestoreMode } else { "profile" }
             summary = if ($backupOutcome) { [string]$backupOutcome.SummaryText } else { "No solicitado" }
         }
+        # Sin clave: el hash con sal y la confirmacion viven en
+        # ProgramData\ZeroDeploy\local-account-state.json.
+        localAccount = [ordered]@{
+            username = if ($script:LocalAccountPlan) { [string]$script:LocalAccountPlan.Username } else { "usuario" }
+            passwordMode = if ($script:LocalAccountPlan) { [string]$script:LocalAccountPlan.PasswordMode } else { "generated" }
+            mustChangePassword = if ($script:LocalAccountPlan) { [bool]$script:LocalAccountPlan.MustChangePassword } else { $false }
+            stateFile = "C:\ProgramData\ZeroDeploy\local-account-state.json"
+        }
     } | ConvertTo-Json -Depth 8
     Set-Content -Path (Join-Path $postInstallDst "usb-deploy-state.json") -Value $usbMeta -Encoding UTF8
 }
@@ -1805,30 +2436,83 @@ try {
 $scriptsDir = "${targetLetter}:\Windows\Setup\Scripts"
 New-Item -ItemType Directory -Path $scriptsDir -Force | Out-Null
 Copy-Item -Path (Join-Path $stageRoot "WinPE\SetupComplete.cmd") -Destination (Join-Path $scriptsDir "SetupComplete.cmd") -Force
+# Script postinstall de cuenta local (cambio obligatorio + registro). Si
+# un paquete antiguo no lo trae, SetupComplete aplica igualmente el
+# cambio con las variables generadas ZeroDeploy-LocalAccount.cmd.
+$localAccountScriptCopied = $false
+foreach ($localAccountSrc in @(
+    (Join-Path $stageRoot "WinPE\Set-ZeroDeployLocalAccount.ps1"),
+    (Join-Path $stageRoot "PostInstall\Set-ZeroDeployLocalAccount.ps1"),
+    "X:\Windows\System32\ZeroDeploy\Set-ZeroDeployLocalAccount.ps1")) {
+    if (Test-Path $localAccountSrc) {
+        Copy-Item -Path $localAccountSrc -Destination $scriptsDir -Force
+        Copy-Item -Path $localAccountSrc -Destination $postInstallDst -Force
+        $localAccountScriptCopied = $true
+        break
+    }
+}
+if (-not $localAccountScriptCopied) {
+    Write-WinPELog "AVISO: falta Set-ZeroDeployLocalAccount.ps1 en el paquete; SetupComplete aplicara el cambio obligatorio con las variables generadas. Actualiza el paquete con el Builder."
+}
 
 $unattendSrc = Join-Path $stageRoot "unattend.xml"
 if (-not (Test-Path $unattendSrc)) {
     $unattendSrc = Join-Path $stageRoot "WinPE\unattend.xml"
 }
-if (Test-Path $unattendSrc) {
-    $pantherDir = "${targetLetter}:\Windows\Panther"
-    New-Item -ItemType Directory -Path $pantherDir -Force | Out-Null
-    $unattendDst = Join-Path $pantherDir "unattend.xml"
-    Copy-Item -Path $unattendSrc -Destination $unattendDst -Force
-
-    $xmlText = Get-Content $unattendDst -Raw
-    if (-not [string]::IsNullOrWhiteSpace($chosenName)) {
-        $xmlText = $xmlText -replace "ZERODEPLOY-PC", [System.Security.SecurityElement]::Escape($chosenName)
-        Write-WinPELog "Nombre de equipo inyectado en unattend.xml: $chosenName"
-    }
-    # Nunca una clave local conocida (CHANGE_ME): aleatoria por despliegue,
-    # mostrada solo en la pantalla final para que el tecnico la anote.
-    $script:LocalAdminPassword = New-RandomLocalPassword
-    $xmlText = $xmlText.Replace("CHANGE_ME",
-        [System.Security.SecurityElement]::Escape($script:LocalAdminPassword))
-    Set-Content -Path $unattendDst -Value $xmlText -Encoding UTF8
-    Write-WinPELog "Clave local temporal aleatoria generada (se muestra al final; no se registra)."
+if (-not (Test-Path $unattendSrc)) {
+    throw "Falta unattend.xml en el paquete: no se puede crear la cuenta local segura. Fase 1 NO completa."
 }
+$localPlan = $script:LocalAccountPlan
+if (-not $localPlan) {
+    $localPlan = Get-ZDLocalAccountPlan -Profile $null -UsbMode $usbMode
+    $script:LocalAccountPlan = $localPlan
+}
+$pantherDir = "${targetLetter}:\Windows\Panther"
+New-Item -ItemType Directory -Path $pantherDir -Force | Out-Null
+$unattendDst = Join-Path $pantherDir "unattend.xml"
+Copy-Item -Path $unattendSrc -Destination $unattendDst -Force
+
+$xmlText = Get-Content $unattendDst -Raw
+if (-not [string]::IsNullOrWhiteSpace($chosenName)) {
+    $xmlText = $xmlText -replace "ZERODEPLOY-PC", [System.Security.SecurityElement]::Escape($chosenName)
+    Write-WinPELog "Nombre de equipo inyectado en unattend.xml: $chosenName"
+}
+if ($xmlText -notmatch "CHANGE_ME") {
+    throw "La plantilla unattend.xml no contiene el marcador CHANGE_ME de la clave local: no se entrega una clave ya escrita en la plantilla. Fase 1 NO completa."
+}
+$escapedUsername = [System.Security.SecurityElement]::Escape([string]$localPlan.Username)
+if ([string]$localPlan.Username -ne "usuario") {
+    if ($xmlText -notmatch ">usuario<") {
+        throw "La plantilla unattend.xml no contiene el usuario marcador 'usuario' para sustituirlo por '$($localPlan.Username)'. Fase 1 NO completa."
+    }
+    $xmlText = $xmlText.Replace(">usuario<", ">$escapedUsername<")
+}
+# Nunca una clave local conocida: o la firmada del perfil (tecnico/
+# temporal) o una aleatoria unica por despliegue mostrada solo al final.
+$localPassword = Resolve-ZDLocalAccountPassword $localPlan
+try {
+    $xmlText = $xmlText.Replace("CHANGE_ME",
+        [System.Security.SecurityElement]::Escape($localPassword))
+    if ($xmlText -match "CHANGE_ME" -or
+        $xmlText -notmatch ("<Name>" + [regex]::Escape($escapedUsername) + "</Name>") -or
+        $xmlText -notmatch ("<Username>" + [regex]::Escape($escapedUsername) + "</Username>")) {
+        throw "El unattend.xml generado no verifica usuario/clave de la cuenta local. Fase 1 NO completa."
+    }
+    [void][xml]$xmlText
+    Set-Content -Path $unattendDst -Value $xmlText -Encoding UTF8
+    $script:LocalAdminPassword = if ($localPlan.ShowPasswordOnFinal) { $localPassword } else { "" }
+    [void](Write-ZDLocalAccountState -TargetLetter ([string]$targetLetter) `
+        -Plan $localPlan -Password $localPassword -ComputerName $chosenName `
+        -UsbMode $usbMode `
+        -ProfileId $(if ($usbProfileState) { [string]$usbProfileState.Profile.profileId } else { "" }))
+} finally {
+    $localPassword = $null
+    $xmlText = $null
+    # La clave del perfil no sobrevive en memoria a esta fase.
+    $localPlan.PasswordPlain = ""
+    $localPlan.PasswordProtectedText = ""
+}
+Write-WinPELog "Cuenta local '$($localPlan.Username)' preparada en unattend (modo $($localPlan.PasswordMode), cambio obligatorio: $(if ($localPlan.MustChangePassword) { 'si' } else { 'no' })); la clave no se registra$(if ($localPlan.ShowPasswordOnFinal) { ' y se mostrara solo en la pantalla final' } else { ' ni se muestra' })."
 
 # 6. Copia de respaldo en el disco nuevo: C:\UsersBackup_Restored siempre
 #    (aunque el destino del backup fuera externo/red, que conserva su copia).
@@ -1922,9 +2606,17 @@ $summary = @(
     [ordered]@{ label = "Drivers"; value = if ($isRemoteMode) { "Exportados del equipo + Windows Update" } elseif ($script:WinPEEdition -in @("pro-tech", "pro-msp", "pro-lab")) { "Catalogo OEM + cache USB (Pro) + Windows Update" } else { "Basicos + Windows Update (Free)" } },
     [ordered]@{ label = "Aplicaciones fase 2"; value = $summaryApps },
     [ordered]@{ label = "Recuperacion"; value = [string]$script:WinReStatus },
-    [ordered]@{ label = "Usuario local"; value = "usuario" },
-    [ordered]@{ label = "Clave local temporal"; value = if ($script:LocalAdminPassword) { $script:LocalAdminPassword + " (anotala y cambiala al entregar)" } else { "Ver unattend" } },
-    [ordered]@{ label = "Siguiente paso"; value = "Retirar el USB y pulsar Reiniciar ahora" }
+    [ordered]@{ label = "Usuario local"; value = if ($script:LocalAccountPlan) { [string]$script:LocalAccountPlan.Username } else { "usuario" } },
+    [ordered]@{ label = "Clave local temporal"; value = if ($script:LocalAdminPassword) {
+            $script:LocalAdminPassword + $(if ($script:LocalAccountPlan.MustChangePassword) {
+                " (guardala ahora: se exigira cambiarla en el primer inicio de sesion)"
+            } else { " (guardala ahora y cambiala al entregar el equipo)" })
+        } elseif ($script:LocalAccountPlan -and $script:LocalAccountPlan.PasswordMode -in @("temporary", "generated-temporary")) {
+            "Temporal definida en el perfil firmado (no se muestra; cambio obligatorio en el primer inicio de sesion)"
+        } else {
+            "Definida por el tecnico en el perfil firmado (no se muestra)"
+        } },
+    [ordered]@{ label = "Siguiente paso"; value = "Confirmar que la clave esta guardada, retirar el USB y pulsar Reiniciar ahora" }
 )
 Show-WinPEFinalScreen -Screen success -Summary $summary
 } catch {
@@ -1951,5 +2643,13 @@ Show-WinPEFinalScreen -Screen success -Summary $summary
         [ordered]@{ label = "Equipo"; value = if ($chosenName) { $chosenName } else { "Sin confirmar" } },
         [ordered]@{ label = "Registro"; value = "X:\ZeroDeploy\winpe-status.json" }
     )
+    if ($script:LocalAccountCreated -and $script:LocalAccountPlan) {
+        # La cuenta ya se creo antes del fallo: la clave mostrada una vez
+        # no debe perderse al reiniciar desde la pantalla de error.
+        $errorSummary += [ordered]@{ label = "Usuario local"; value = [string]$script:LocalAccountPlan.Username }
+        $errorSummary += [ordered]@{ label = "Clave local temporal"; value = if ($script:LocalAdminPassword) {
+            $script:LocalAdminPassword + " (guardala ahora antes de reiniciar)"
+        } else { "Definida en el perfil firmado (no se muestra)" } }
+    }
     Show-WinPEFinalScreen -Screen error -ErrorMessage $errorMessage -Summary $errorSummary
 }

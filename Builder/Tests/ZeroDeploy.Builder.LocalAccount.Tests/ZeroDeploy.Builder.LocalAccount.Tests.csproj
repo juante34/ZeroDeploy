@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests de la cuenta local sin paquetes externos: enlaza los
+       modelos puros (sin WPF ni DPAPI) y ejercita modos, validación,
+       generación temporal, passwordProtected y canónico firmado.
+       Ejecutar: dotnet run -c Release (desde esta carpeta). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ZeroDeploy.Builder.LocalAccount.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Models\LocalAccount.cs" Link="LocalAccount.cs" />
+    <Compile Include="..\..\Models\BuilderModels.cs" Link="BuilderModels.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,6 +1,6 @@
-﻿; Instalador profesional ZeroDeploy Builder. Compilar con scripts/build-release.ps1
+; Instalador profesional ZeroDeploy Builder. Compilar con scripts/build-release.ps1
 #ifndef MyAppVersion
-  #define MyAppVersion "5.2.6"
+  #define MyAppVersion "5.2.7"
 #endif
 #ifndef StageDir
   #define StageDir "..\artifacts\stage"

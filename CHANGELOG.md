@@ -1,6 +1,18 @@
-﻿# Changelog
+# Changelog
 
 Formato Keep a Changelog + SemVer.
+
+## [5.2.7] - 2026-12-24
+
+### Fixed
+- Cuenta local: ya no se pierde la clave aleatoria ni existe clave
+  conocida por defecto. El Builder permite clave definida por el
+  tecnico guardada cifrada DPAPI ligada al perfil (nunca exportada)
+  o temporal generada con confirmacion obligatoria de copia antes de
+  crear el USB. Proveedor/usuario final fuerzan temporal distinta por
+  USB con cambio obligatorio al primer inicio. WinPE muestra la
+  temporal una vez y bloquea el reinicio hasta confirmar que se ha
+  guardado; el estado local se registra sin la clave.
 
 ## [5.2.6] - 2026-12-24
 
