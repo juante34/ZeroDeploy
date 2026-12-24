@@ -1,0 +1,710 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta http-equiv="X-UA-Compatible" content="IE=edge" />
+<meta charset="utf-8" />
+<title>ZeroDeploy — Despliegue Windows</title>
+<HTA:APPLICATION
+  ID="ZeroDeployWinPE"
+  APPLICATIONNAME="ZeroDeploy WinPE"
+  BORDER="none"
+  CAPTION="no"
+  CONTEXTMENU="no"
+  INNERBORDER="no"
+  MAXIMIZEBUTTON="no"
+  MINIMIZEBUTTON="no"
+  NAVIGABLE="no"
+  SCROLL="no"
+  SELECTION="no"
+  SHOWINTASKBAR="no"
+  SINGLEINSTANCE="yes"
+  SYSMENU="no"
+  WINDOWSTATE="maximize" />
+<style>
+  * { box-sizing:border-box; }
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; font-family:"Segoe UI", Arial, sans-serif; color:#0f172a; background:#071426; }
+  body { background:linear-gradient(135deg,#071426 0%,#0b2b52 55%,#0f766e 135%); }
+  #shell { width:100%; height:100%; padding:22px; }
+  #card { width:1480px; max-width:100%; height:100%; margin:0 auto; background:#eef4fb; border-radius:22px; overflow:hidden; box-shadow:0 24px 70px rgba(0,0,0,.48); }
+  #header { height:78px; background:#0b1220; color:#fff; padding:15px 28px; position:relative; }
+  #accent { height:5px; background:#2563eb; }
+  #logo { max-height:48px; max-width:240px; vertical-align:middle; display:none; }
+  #brand { font-size:27px; font-weight:750; vertical-align:middle; letter-spacing:.2px; }
+  #brandSub { color:#94a3b8; font-size:12px; margin-left:12px; vertical-align:middle; }
+  #modeBadge { position:absolute; right:28px; top:22px; background:#122c4d; border:1px solid #2b5280; color:#dbeafe; border-radius:999px; padding:8px 14px; font-size:13px; font-weight:700; }
+  #content { height:calc(100% - 83px); padding:20px 24px; overflow:auto; }
+  h1 { font-size:30px; line-height:1.15; margin:0 0 6px; }
+  h2 { font-size:16px; margin:0 0 11px; }
+  h3 { font-size:12px; letter-spacing:.7px; text-transform:uppercase; color:#64748b; margin:0 0 10px; }
+  .subtitle { color:#5b6b82; font-size:15px; margin:0 0 16px; line-height:1.45; }
+  .layout { width:100%; }
+  .rail { float:left; width:285px; }
+  .main { margin-left:305px; }
+  .panel { background:#fff; border:1px solid #dbe5f1; border-radius:16px; padding:17px; margin-bottom:15px; box-shadow:0 5px 20px rgba(15,23,42,.055); }
+  .panel.dark { background:#0b1d36; border-color:#1e3a5f; color:#e2e8f0; }
+  .panel.dark h3 { color:#93c5fd; }
+  .deviceName { font-size:19px; font-weight:750; line-height:1.25; margin-bottom:4px; }
+  .deviceSub { color:#a8bdd6; font-size:12px; margin-bottom:13px; word-wrap:break-word; }
+  .kv { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .kv td { padding:6px 0; border-top:1px solid #e5edf6; vertical-align:top; word-wrap:break-word; }
+  .kv td:first-child { color:#71839c; font-weight:700; width:38%; padding-right:8px; }
+  .dark .kv td { border-top-color:#1e3a5f; }
+  .dark .kv td:first-child { color:#93a9c4; }
+  .timeline { list-style:none; margin:0; padding:0; }
+  .timeline li { position:relative; padding:0 0 15px 34px; color:#7c8da5; font-size:13px; font-weight:650; }
+  .timeline li:before { content:""; position:absolute; left:8px; top:19px; bottom:-2px; width:2px; background:#d7e3f1; }
+  .timeline li:last-child:before { display:none; }
+  .timeline .dot { position:absolute; left:0; top:-2px; width:18px; height:18px; border-radius:50%; background:#fff; border:3px solid #cbd5e1; text-align:center; font-size:11px; line-height:15px; color:#fff; }
+  .timeline li.done { color:#334155; }
+  .timeline li.done .dot { background:#059669; border-color:#059669; }
+  .timeline li.active { color:#1d4ed8; }
+  .timeline li.active .dot { background:#2563eb; border-color:#bfdbfe; box-shadow:0 0 0 4px #dbeafe; }
+  .timeline li.error { color:#b91c1c; }
+  .timeline li.error .dot { background:#dc2626; border-color:#fecaca; }
+  .grid { width:100%; }
+  .col { float:left; width:49%; }
+  .col.right { float:right; }
+  .clear { clear:both; }
+  label.field { display:block; font-size:13px; font-weight:700; color:#334155; margin:0 0 6px; }
+  input[type=text], input[type=password], select { width:100%; height:42px; border:1px solid #cbd5e1; border-radius:9px; padding:8px 11px; font-size:16px; background:#fff; }
+  .subpanel { border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-top:10px; background:#f8fafc; }
+  .estimate { font-size:13px; font-weight:700; color:#1d4ed8; margin-top:9px; line-height:1.45; }
+  .estimate.bad { color:#b91c1c; }
+  .hint { color:#64748b; font-size:12px; margin-top:6px; line-height:1.42; }
+  .checkrow { display:block; padding:8px 9px; border-radius:9px; font-size:14px; }
+  .checkrow:hover { background:#f1f5f9; }
+  .checkrow input { width:17px; height:17px; vertical-align:-3px; margin-right:8px; }
+  .appdesc { color:#64748b; font-size:12px; margin-left:29px; }
+  .badge { display:inline-block; font-size:10px; font-weight:800; letter-spacing:.5px; color:#1d4ed8; background:#dbeafe; border-radius:999px; padding:2px 7px; margin-left:7px; vertical-align:2px; }
+  .warning { background:#fffbeb; border:1px solid #fde68a; color:#92400e; border-radius:14px; padding:14px 16px; line-height:1.48; margin:2px 0 14px; }
+  .danger { background:#fef2f2; border-color:#fecaca; color:#991b1b; }
+  .okbox { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; border-radius:15px; padding:17px; line-height:1.52; }
+  .summary { width:100%; border-collapse:collapse; font-size:14px; }
+  .summary td { padding:7px 4px; border-bottom:1px solid #e2e8f0; vertical-align:top; word-wrap:break-word; }
+  .summary td:first-child { color:#64748b; width:34%; font-weight:700; }
+  .actions { clear:both; text-align:right; padding-top:6px; }
+  button { border:0; border-radius:11px; padding:13px 21px; font-size:15px; font-weight:750; cursor:pointer; margin-left:10px; }
+  button.primary { background:#2563eb; color:#fff; }
+  button.primary:disabled { background:#94a3b8; cursor:default; }
+  button.secondary { background:#fff; color:#334155; border:1px solid #cbd5e1; }
+  button.dangerbtn { background:#dc2626; color:#fff; }
+  button.dangerbtn:disabled { background:#94a3b8; cursor:default; }
+  .percentRow { width:100%; }
+  .bigPercent { float:left; font-size:76px; line-height:.95; font-weight:800; color:#0b2b52; letter-spacing:-2px; }
+  .currentAction { margin-left:190px; padding-top:8px; }
+  .currentAction .phase { color:#2563eb; font-size:12px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; }
+  .currentAction .title { font-size:25px; font-weight:750; margin:3px 0 5px; }
+  .currentAction .message { color:#5b6b82; font-size:14px; line-height:1.45; }
+  .segments { clear:both; width:100%; margin:20px 0 8px; }
+  .segment { float:left; width:16.1%; height:13px; margin-right:.68%; background:#dbe5f1; border-radius:999px; overflow:hidden; }
+  .segment:last-child { margin-right:0; }
+  .segmentFill { height:13px; width:0; background:#2563eb; border-radius:999px; }
+  .segment.done .segmentFill { width:100%; background:#059669; }
+  .metaRow { clear:both; color:#64748b; font-size:13px; padding-top:7px; }
+  .metaRow b { color:#334155; }
+  #log { background:#071426; color:#c7ddf7; border:1px solid #17365e; border-radius:14px; padding:15px; height:285px; overflow:auto; font-family:Consolas, monospace; font-size:12.5px; line-height:1.55; white-space:pre-wrap; word-wrap:break-word; }
+  .logHead { width:100%; margin-bottom:9px; }
+  .logHead h2 { float:left; margin:0; }
+  .logHead span { float:right; color:#64748b; font-size:12px; }
+  .bigicon { width:74px; height:74px; border-radius:50%; background:#059669; color:#fff; font-size:43px; line-height:74px; text-align:center; margin:4px auto 16px; }
+  .bigicon.error { background:#dc2626; }
+  .center { text-align:center; }
+  .small { font-size:12px; color:#64748b; }
+  details { margin-top:14px; }
+  summary { cursor:pointer; font-weight:750; color:#1d4ed8; padding:8px 0; }
+  @media (max-width:1150px) {
+    #shell { padding:12px; }
+    #header { height:64px; padding:11px 18px; }
+    #brand { font-size:22px; }
+    #brandSub { display:none; }
+    #modeBadge { right:18px; top:16px; padding:6px 10px; font-size:12px; }
+    #content { height:calc(100% - 69px); padding:14px; }
+    h1 { font-size:24px; }
+    .subtitle { font-size:13px; margin-bottom:12px; }
+    .rail { width:225px; }
+    .main { margin-left:239px; }
+    .panel { padding:13px; margin-bottom:11px; border-radius:13px; }
+    .deviceName { font-size:16px; }
+    .timeline li { padding-bottom:11px; font-size:12px; }
+    .col, .col.right { float:none; width:100%; }
+    .bigPercent { font-size:56px; }
+    .currentAction { margin-left:140px; }
+    .currentAction .title { font-size:20px; }
+    #log { height:205px; font-size:11.5px; }
+    button { padding:11px 16px; font-size:14px; }
+  }
+  @media (max-height:800px) {
+    .timeline li { padding-bottom:9px; }
+    #log { height:175px; }
+    .bigicon { width:58px; height:58px; line-height:58px; font-size:34px; margin-bottom:10px; }
+  }
+</style>
+<script language="JScript">
+var UI_FILE = "X:\\ZeroDeploy\\winpe-ui.json";
+var RESULT_FILE = "X:\\ZeroDeploy\\winpe-result.json";
+var STATUS_FILE = "X:\\ZeroDeploy\\winpe-status.json";
+var fso = new ActiveXObject("Scripting.FileSystemObject");
+var ui = null;
+var extraPaths = [];
+var progressStartedAt = new Date().getTime();
+var lastStatus = null;
+
+function readJson(path) {
+  if (!fso.FileExists(path)) return null;
+  var f = fso.OpenTextFile(path, 1, false, -1);
+  var text = f.ReadAll(); f.Close();
+  // Sin eval: el estado lo escribe el motor, pero un archivo manipulado
+  // no debe ejecutar codigo en el contexto HTA.
+  try { return JSON.parse(text); } catch (e) { return null; }
+}
+function writeJson(path, obj) {
+  var folder = fso.GetParentFolderName(path);
+  if (!fso.FolderExists(folder)) fso.CreateFolder(folder);
+  var f = fso.CreateTextFile(path, true, true);
+  f.Write(JSON.stringify(obj)); f.Close();
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function modeLabel(mode) {
+  var plan = ui.planLabel ? " · " + ui.planLabel : "";
+  if (mode == "supplier") return "USB proveedor" + plan;
+  if (mode == "enduser") return "USB usuario final" + plan;
+  if (mode == "remote") return "Despliegue remoto (fase 2)";
+  return "USB taller / técnico" + plan;
+}
+function phases() {
+  return ui.phases || ["Comprobación","Preparación del disco","Aplicación de Windows","Drivers","Postinstalación","Finalización"];
+}
+function setBrand() {
+  document.getElementById("brand").innerHTML = esc(ui.companyName || "ZeroDeploy");
+  document.getElementById("modeBadge").innerHTML = esc(modeLabel(ui.mode));
+  if (ui.accentColor) document.getElementById("accent").style.background = ui.accentColor;
+  if (ui.logoPath && fso.FileExists(ui.logoPath)) {
+    var img = document.getElementById("logo");
+    img.src = "file:///" + ui.logoPath.replace(/\\/g, "/");
+    img.style.display = "inline-block";
+    document.getElementById("brand").style.display = "none";
+  }
+}
+function deviceCard() {
+  var d = ui.device || {};
+  var title = ((d.manufacturer || "") + " " + (d.model || "")).replace(/^\s+|\s+$/g, "");
+  if (!title || title == "No detectado No detectado") title = "Equipo Windows";
+  return '<div class="panel dark"><h3>Equipo</h3>' +
+    '<div class="deviceName">' + esc(title) + '</div>' +
+    '<div class="deviceSub">Serie: ' + esc(d.serialNumber || "No detectado") + '</div>' +
+    '<table class="kv">' +
+    '<tr><td>Disco destino</td><td>' + esc(d.targetDisk || "Pendiente de confirmar") + '</td></tr>' +
+    '<tr><td>TPM</td><td>' + esc(d.tpm || "No detectado") + '</td></tr>' +
+    '<tr><td>Secure Boot</td><td>' + esc(d.secureBoot || "No detectado") + '</td></tr>' +
+    '<tr><td>Red</td><td>' + esc(d.network || "No comprobada") + '</td></tr>' +
+    '</table></div>';
+}
+function timeline(activeIndex, state) {
+  var list = phases();
+  var html = '<div class="panel"><h3>Fases del despliegue</h3><ul class="timeline">';
+  for (var i = 0; i < list.length; i++) {
+    var cls = "";
+    var dot = "";
+    if (state == "success" || i < activeIndex) { cls = "done"; dot = "✓"; }
+    else if (i == activeIndex && state == "error") { cls = "error"; dot = "!"; }
+    else if (i == activeIndex) { cls = "active"; }
+    html += '<li class="' + cls + '"><span class="dot">' + dot + '</span>' + esc(list[i]) + '</li>';
+  }
+  return html + '</ul><div class="hint">Paso ' + Math.min(6, activeIndex + 1) + ' de 6</div></div>';
+}
+function rail(activeIndex, state) {
+  return '<div class="rail">' + deviceCard() + timeline(activeIndex, state) + '</div>';
+}
+function appRows(editable) {
+  var html = "";
+  var apps = ui.apps || [];
+  for (var i = 0; i < apps.length; i++) {
+    var a = apps[i];
+    html += '<label class="checkrow"><input type="checkbox" class="appCheck" value="' + esc(a.id) + '"' +
+      (a.selected ? " checked" : "") + ((!editable || a.mandatory) ? " disabled" : "") + ' onchange="validateSetup()">' +
+      esc(a.name) + (a.mandatory ? '<span class="badge">OBLIGATORIA</span>' : '') +
+      (a.description ? '<div class="appdesc">' + esc(a.description) + '</div>' : '') + '</label>';
+  }
+  return apps.length ? html : '<div class="hint">No hay aplicaciones configuradas.</div>';
+}
+function fmtBytes(n) {
+  if (n == null || n < 0) return "?";
+  if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+  if (n >= 1048576) return Math.round(n / 1048576) + " MB";
+  if (n >= 1024) return Math.round(n / 1024) + " KB";
+  return n + " B";
+}
+function backupCfg() { return ui.backup || null; }
+function profileTotalBytes(profile) {
+  var total = 0, cats = profile.categories || {};
+  for (var k in cats) total += (cats[k].bytes || 0);
+  return total;
+}
+function userRows() {
+  var b = backupCfg();
+  var profiles = b ? (b.profiles || []) : [];
+  if (!profiles.length) {
+    var users = ui.detectedUsers || [];
+    if (!users.length) return '<div class="hint">No se han detectado perfiles de usuario anteriores (disco vacío, otro sistema o BitLocker bloqueado).</div>';
+    var html0 = "";
+    for (var j = 0; j < users.length; j++) {
+      html0 += '<label class="checkrow"><input type="checkbox" class="userCheck" value="' + esc(users[j]) + '" checked onchange="updateBackupEstimate()">' + esc(users[j]) + '</label>';
+    }
+    return html0;
+  }
+  var html = "";
+  for (var i = 0; i < profiles.length; i++) {
+    var pr = profiles[i];
+    var placeholders = 0, efs = 0, cats = pr.categories || {};
+    for (var k in cats) { placeholders += (cats[k].placeholders || 0); efs += (cats[k].efsFiles || 0); }
+    html += '<label class="checkrow"><input type="checkbox" class="userCheck" value="' + esc(pr.name) + '" checked onchange="updateBackupEstimate()">' +
+      '<b>' + esc(pr.name) + '</b> <span class="hint">' + esc(pr.accountType || "local") +
+      (pr.inProfileList ? " · en ProfileList" : " · solo carpeta") + " · " + fmtBytes(profileTotalBytes(pr)) +
+      (placeholders ? " · " + placeholders + " en la nube sin descargar" : "") +
+      (efs ? " · " + efs + " EFS" : "") + '</span></label>';
+  }
+  return html;
+}
+function categoryRows() {
+  var b = backupCfg();
+  if (!b) return "";
+  var cats = b.categories || [];
+  var defaults = b.defaultCategories || [];
+  var html = "";
+  for (var i = 0; i < cats.length; i++) {
+    var c = cats[i];
+    var disabled = c.pro && ((c.id == "Printers" && !b.allowPrinters) || (c.id == "Settings" && !b.allowSettings));
+    var checked = false;
+    for (var j = 0; j < defaults.length; j++) if (defaults[j] == c.id) checked = true;
+    html += '<label class="checkrow"><input type="checkbox" class="categoryCheck" value="' + esc(c.id) + '"' +
+      (checked && !disabled ? " checked" : "") + (disabled ? " disabled" : "") +
+      ' onchange="updateBackupEstimate()">' + esc(c.label) +
+      (c.pro ? '<span class="badge">PRO</span>' : '') + '</label>';
+  }
+  return html;
+}
+function selectedCategoryIds() {
+  var b = backupCfg();
+  if (b && b.simplified) return b.defaultCategories || [];
+  return selectedValues("categoryCheck");
+}
+function backupEstimateBytes() {
+  var b = backupCfg();
+  if (!b) return 0;
+  var users = selectedValues("userCheck");
+  var cats = selectedCategoryIds();
+  var total = 0;
+  var profiles = b.profiles || [];
+  for (var i = 0; i < profiles.length; i++) {
+    var selected = false;
+    for (var u = 0; u < users.length; u++) if (users[u] == profiles[i].name) selected = true;
+    if (!selected) continue;
+    for (var c = 0; c < cats.length; c++) {
+      var stat = (profiles[i].categories || {})[cats[c]];
+      if (stat) total += (stat.bytes || 0);
+    }
+  }
+  return total;
+}
+function destinationFreeBytes() {
+  var b = backupCfg();
+  var type = destinationType();
+  if (!b) return -1;
+  if (type == "usb") return b.usbFreeBytes;
+  if (type == "external") {
+    var sel = document.getElementById("externalDrive");
+    var dests = b.externalDestinations || [];
+    for (var i = 0; i < dests.length; i++) {
+      if (sel && dests[i].drive == sel.value) return dests[i].freeBytes;
+    }
+    return -1;
+  }
+  return -1;
+}
+function destinationType() {
+  var nodes = document.getElementsByTagName("input");
+  for (var i = 0; i < nodes.length; i++) {
+    if (nodes[i].name == "destType" && nodes[i].checked) return nodes[i].value;
+  }
+  return "usb";
+}
+function updateBackupEstimate() {
+  var el = document.getElementById("backupEstimate");
+  if (!el) return;
+  var save = document.getElementById("saveData");
+  if (!backupCfg() || !save || !save.checked) { el.innerHTML = ""; el.className = "estimate"; validateSetup(); return; }
+  var est = backupEstimateBytes();
+  var free = destinationFreeBytes();
+  var text = "Tamaño estimado: " + fmtBytes(est);
+  if (free >= 0) {
+    text += " · Libre en destino: " + fmtBytes(free);
+    if (est * 1.02 + 10485760 > free) {
+      text += " · NO CABE: elige otro destino o menos carpetas (no se borrará nada sin tu confirmación).";
+      el.className = "estimate bad";
+    } else {
+      el.className = "estimate";
+    }
+  } else {
+    text += " · Espacio del destino de red: se comprobará al conectar.";
+    el.className = "estimate";
+  }
+  el.innerHTML = esc(text);
+  validateSetup();
+}
+function backupPanelHtml(enduser) {
+  var b = backupCfg();
+  var html = '<div class="panel"><h2>Salvar datos anteriores</h2>';
+  if (!b) {
+    html += '<div class="warning">El backup no está disponible en este paquete (falta el módulo). Si marcas salvar datos, se te pedirá confirmación explícita antes de borrar.</div>';
+  }
+  if (b && !b.enabled) {
+    html += '<div class="warning">El backup está desactivado por la política del perfil USB.</div>';
+  }
+  html += '<label class="checkrow"><input id="saveData" type="checkbox" onchange="toggleUsers()">' +
+    (enduser ? "Conservar mis archivos (Escritorio, Documentos, Descargas, Imágenes, Vídeos, favoritos y marcadores)"
+             : "Conservar datos de los perfiles anteriores") + '</label>';
+  html += '<div id="usersBox" style="display:none;margin-top:8px">' + userRows();
+  if (b && b.warnings && b.warnings.length) {
+    html += '<div class="warning" style="margin-top:10px">' + esc(b.warnings.join(" ")) + '</div>';
+  }
+  if (b && b.bitLockerProtected && b.bitLockerProtected.length) {
+    html += '<div class="hint">BitLocker activo en: ' + esc(b.bitLockerProtected.join(", ")) +
+      '. Ten a mano la clave de recuperación.</div>';
+  }
+  if (b && !b.simplified) {
+    html += '<div class="subpanel"><h3>Qué guardar</h3>' + categoryRows() +
+      (b.printersCount != null ? '<div class="hint">Impresoras detectadas: ' + b.printersCount + ' (solo lista/configuración segura, sin credenciales ni drivers).</div>' : '') +
+      '</div>';
+    html += '<div class="subpanel"><h3>Destino del backup</h3>';
+    html += '<label class="checkrow"><input type="radio" name="destType" value="usb" checked onchange="toggleDestination()">USB de despliegue (partición de datos) · libre ' + fmtBytes(b.usbFreeBytes) + '</label>';
+    var dests = b.externalDestinations || [];
+    html += '<label class="checkrow"><input type="radio" name="destType" value="external"' +
+      ((!b.allowExternalDisk || !dests.length) ? " disabled" : "") +
+      ' onchange="toggleDestination()">Disco externo / otra partición de datos' +
+      (!dests.length ? ' <span class="hint">(ninguno detectado)</span>' : '') + '</label>';
+    if (dests.length) {
+      html += '<select id="externalDrive" onchange="updateBackupEstimate()">';
+      for (var i = 0; i < dests.length; i++) {
+        html += '<option value="' + esc(dests[i].drive) + '">' + esc(dests[i].drive) + ':\\ ' +
+          esc(dests[i].label || "") + ' (' + esc(dests[i].fileSystem) + ', libre ' + fmtBytes(dests[i].freeBytes) + ')</option>';
+      }
+      html += '</select>';
+    }
+    html += '<label class="checkrow"><input type="radio" name="destType" value="network"' +
+      (!b.allowNetwork ? " disabled" : "") +
+      ' onchange="toggleDestination()">Carpeta de red (UNC)<span class="badge">PRO</span></label>';
+    html += '<div id="networkBox" style="display:none">' +
+      '<label class="field">Ruta UNC</label><input id="networkPath" type="text" placeholder="\\\\servidor\\recurso" onkeyup="validateSetup()">' +
+      '<label class="field" style="margin-top:8px">Usuario de red</label><input id="networkUser" type="text" placeholder="DOMINIO\\usuario" onkeyup="validateSetup()">' +
+      '<label class="field" style="margin-top:8px">Contraseña de red (no se guarda)</label><input id="networkPassword" type="password">' +
+      '</div></div>';
+  } else if (b) {
+    html += '<div class="hint">Se guardará en este USB: carpetas personales, favoritos, marcadores y firmas' +
+      (b.allowPrinters ? ", impresoras y ajustes" : "") + '.</div>';
+  }
+  if (b) {
+    html += '<div class="subpanel"><label class="checkrow"><input id="encryptBackup" type="checkbox"' +
+      (!b.allowEncryption ? " disabled" : "") + ' onchange="toggleEncryption()">Cifrar el backup con contraseña<span class="badge">PRO</span></label>' +
+      '<div id="encryptBox" style="display:none">' +
+      '<label class="field">Contraseña del backup (mínimo 8)</label><input id="backupPassword" type="password" onkeyup="validateSetup()">' +
+      '<label class="field" style="margin-top:8px">Repite la contraseña</label><input id="backupPassword2" type="password" onkeyup="validateSetup()">' +
+      '<div class="hint">Sin esta contraseña no se podrá restaurar. No se guarda en ningún sitio.</div></div></div>';
+  }
+  html += '<div id="backupEstimate" class="estimate"></div>';
+  html += '<div class="warning" style="margin-top:10px"><b>No se incluye:</b> contraseñas, certificados, claves Wi-Fi ni sesiones. ' +
+    'Archivos de OneDrive/nube sin descargar y archivos cifrados EFS no se pueden copiar: se avisará de cuántos son. ' +
+    'Si el backup falla o no cabe, <b>no se borrará el disco</b> sin tu confirmación explícita adicional.</div>';
+  html += '</div>';
+  if (!enduser) {
+    html += '<div style="margin-top:13px"><label class="field">Carpeta extra a conservar (opcional)</label>' +
+      '<input id="extraPath" type="text" placeholder="Ejemplo: C:\\Datos">' +
+      '<div class="hint">Ruta completa. Se copiará con el backup antes de formatear.</div>' +
+      '<div class="actions" style="text-align:left"><button class="secondary" onclick="addExtraPath()">Añadir carpeta</button></div>' +
+      '<div id="extraList" class="hint">Sin carpetas extra.</div></div>';
+  }
+  html += '</div>';
+  return html;
+}
+function toggleDestination() {
+  var box = document.getElementById("networkBox");
+  if (box) box.style.display = destinationType() == "network" ? "block" : "none";
+  updateBackupEstimate();
+}
+function toggleEncryption() {
+  var box = document.getElementById("encryptBox");
+  var chk = document.getElementById("encryptBackup");
+  if (box) box.style.display = (chk && chk.checked) ? "block" : "none";
+  validateSetup();
+}
+function limitsText() {
+  var parts = [];
+  if (ui.edition == "pro-tech" || ui.edition == "pro-msp") parts.push("Licencia Pro: se reservará online o con token/gracia firmada antes de borrar; sin autorización no se borra nada");
+  if (ui.edition == "pro-lab") parts.push("Laboratorio: no válido como Pro comercial");
+  if (ui.remainingInstallations != null) parts.push("Usos restantes incluida esta: " + ui.remainingInstallations + " (quedarán " + Math.max(0, ui.remainingInstallations - 1) + " después)");
+  if (ui.expiresText) parts.push("Caducidad del USB: " + ui.expiresText);
+  return parts.length ? parts.join(" · ") : "Sin límite de instalaciones ni caducidad.";
+}
+function renderSetup() {
+  var workshop = ui.mode == "workshop";
+  var enduser = ui.mode == "enduser";
+  var html = '<div class="layout">' + rail(0, "setup") + '<div class="main">';
+  html += '<h1>' + (enduser ? "Vamos a reinstalar Windows" : "Preparar despliegue de Windows") + '</h1>';
+  html += '<p class="subtitle">' + (enduser
+    ? "Revisa el nombre del equipo y si quieres conservar tus archivos. Las aplicaciones ya vienen preparadas."
+    : "Revisa equipo, datos y aplicaciones. Nada se borrará hasta que confirmes al final.") + '</p>';
+  html += '<div class="grid"><div class="col">';
+  html += '<div class="panel"><h2>Equipo y perfil</h2>';
+  html += '<label class="field" for="computerName">Nombre del equipo</label>';
+  html += '<input id="computerName" type="text" maxlength="15" value="' + esc(ui.defaultComputerName || "ZERODEPLOY-PC") + '" onkeyup="validateSetup()">';
+  html += '<div class="hint">Máximo 15 caracteres: letras, números y guiones.</div>';
+  html += '<table class="summary" style="margin-top:12px">' +
+    '<tr><td>Windows</td><td>' + esc(ui.windowsEdition || "Windows 11 Pro") + '</td></tr>' +
+    '<tr><td>Plan</td><td>' + esc(ui.planLabel || "Free") + '</td></tr>' +
+    '<tr><td>Perfil USB</td><td>' + esc(limitsText()) + '</td></tr></table></div>';
+  html += backupPanelHtml(enduser);
+  html += '</div></div>';
+  html += '<div class="col right"><div class="panel"><h2>' + (workshop ? "Aplicaciones a instalar" : "Aplicaciones preparadas") + '</h2>' +
+    '<div class="hint" style="margin-bottom:8px">' + (workshop
+      ? (ui.edition == "free"
+        ? "Modo taller Free: marca o desmarca aplicaciones del catálogo Winget para este equipo."
+        : "Modo taller: marca o desmarca aplicaciones para este equipo.")
+      : "Aplicaciones fijadas en el perfil USB; no se pueden cambiar aquí.") + '</div>' +
+    appRows(workshop) + '</div></div><div class="clear"></div></div>';
+  html += '<div class="warning danger"><b>Atención:</b> al continuar se borrará el disco interno indicado y se instalará Windows desde cero. ' +
+          'Si BitLocker está activo, ten a mano la clave de recuperación antes de seguir.</div>';
+  html += '<label class="checkrow" style="background:white;border:1px solid #dbe5f1"><input id="confirmErase" type="checkbox" onchange="validateSetup()">' +
+          'Entiendo que se borrará el disco destino y quiero iniciar la instalación.</label>';
+  html += '<div class="actions"><button class="secondary" onclick="cancelSetup()">Cancelar sin borrar nada</button>' +
+          '<button id="startBtn" class="dangerbtn" disabled onclick="submitSetup()">Borrar disco e instalar Windows</button></div>';
+  html += '</div><div class="clear"></div></div>';
+  document.getElementById("content").innerHTML = html;
+  validateSetup();
+}
+function toggleUsers() {
+  document.getElementById("usersBox").style.display = document.getElementById("saveData").checked ? "block" : "none";
+  updateBackupEstimate();
+}
+function addExtraPath() {
+  var p = document.getElementById("extraPath").value.replace(/^\s+|\s+$/g, "");
+  if (!p) return;
+  extraPaths.push(p);
+  document.getElementById("extraPath").value = "";
+  document.getElementById("extraList").innerHTML = "Carpetas extra: " + esc(extraPaths.join("; "));
+}
+function selectedValues(className) {
+  var out = [];
+  var nodes = document.getElementsByTagName("input");
+  for (var i = 0; i < nodes.length; i++) {
+    if (nodes[i].className == className && nodes[i].checked) out.push(nodes[i].value);
+  }
+  return out;
+}
+function validateSetup() {
+  var btn = document.getElementById("startBtn");
+  if (!btn) return;
+  var name = document.getElementById("computerName").value.replace(/^\s+|\s+$/g, "");
+  var validName = /^[A-Za-z0-9-]{1,15}$/.test(name) && !/^[0-9]+$/.test(name);
+  var validBackup = true;
+  var save = document.getElementById("saveData");
+  if (save && save.checked) {
+    var enc = document.getElementById("encryptBackup");
+    if (enc && enc.checked) {
+      var pw1 = document.getElementById("backupPassword").value;
+      var pw2 = document.getElementById("backupPassword2").value;
+      if (pw1.length < 8 || pw1 != pw2) validBackup = false;
+    }
+    if (destinationType() == "network") {
+      var unc = document.getElementById("networkPath").value.replace(/^\s+|\s+$/g, "");
+      if (!/^\\\\[^\\]+\\[^\\]+/.test(unc)) validBackup = false;
+    }
+  }
+  btn.disabled = !(validName && validBackup && document.getElementById("confirmErase").checked);
+}
+function submitSetup() {
+  writeJson(RESULT_FILE, {
+    action: "install",
+    computerName: document.getElementById("computerName").value.replace(/^\s+|\s+$/g, ""),
+    saveData: document.getElementById("saveData").checked,
+    selectedUsers: selectedValues("userCheck"),
+    extraPaths: extraPaths,
+    selectedAppIds: selectedValues("appCheck"),
+    backup: {
+      categories: selectedCategoryIds(),
+      destinationType: destinationType(),
+      externalDrive: (document.getElementById("externalDrive") || {}).value || "",
+      networkPath: (document.getElementById("networkPath") || {}).value || "",
+      networkUser: (document.getElementById("networkUser") || {}).value || "",
+      networkPassword: (document.getElementById("networkPassword") || {}).value || "",
+      encrypt: !!((document.getElementById("encryptBackup") || {}).checked),
+      password: (document.getElementById("backupPassword") || {}).value || ""
+    }
+  });
+  window.close();
+}
+function cancelSetup() {
+  writeJson(RESULT_FILE, { action: "cancel" });
+  window.close();
+}
+function segmentHtml(percent, phaseIndex) {
+  var html = '<div class="segments">';
+  for (var i = 0; i < 6; i++) {
+    var fill = 0;
+    if (i < phaseIndex) fill = 100;
+    else if (i == phaseIndex) {
+      var starts = [0,14,35,65,78,94];
+      var ends = [14,35,65,78,94,100];
+      fill = Math.max(4, Math.min(100, ((percent - starts[i]) / (ends[i] - starts[i])) * 100));
+    }
+    html += '<div class="segment' + (i < phaseIndex ? ' done' : '') + '"><div class="segmentFill" style="width:' + fill + '%"></div></div>';
+  }
+  return html + '<div class="clear"></div></div>';
+}
+function formatElapsed(ms) {
+  var total = Math.max(0, Math.floor(ms / 1000));
+  var h = Math.floor(total / 3600);
+  var m = Math.floor((total % 3600) / 60);
+  var sec = total % 60;
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  return (h > 0 ? h + ":" : "") + pad(m) + ":" + pad(sec);
+}
+function renderProgress() {
+  document.getElementById("content").innerHTML =
+    '<div class="layout"><div id="progressRail">' + rail(0, "progress") + '</div><div class="main">' +
+    '<h1>Instalando Windows</h1><p class="subtitle">No apagues el equipo ni retires el USB. Al terminar, esta pantalla esperará tu confirmación para reiniciar.</p>' +
+    '<div class="panel"><div class="percentRow"><div id="bigPercent" class="bigPercent">0%</div>' +
+    '<div class="currentAction"><div id="phaseLabel" class="phase">Fase 1 de 6 · Comprobación</div>' +
+    '<div id="progressTitle" class="title">Preparando despliegue</div>' +
+    '<div id="progressText" class="message">Iniciando fase 1 del despliegue.</div></div><div class="clear"></div></div>' +
+    '<div id="segments">' + segmentHtml(3, 0) + '</div>' +
+    '<div class="metaRow">Tiempo transcurrido: <b id="elapsed">00:00</b> &nbsp;·&nbsp; Estado: <b>En curso</b> &nbsp;·&nbsp; No apagar ni retirar el USB</div></div>' +
+    '<div class="panel"><div class="logHead"><h2>Registro en vivo</h2><span>Actualización automática</span><div class="clear"></div></div>' +
+    '<div id="log"></div></div>' +
+    '</div><div class="clear"></div></div>';
+  pollStatus();
+  window.setInterval(pollStatus, 1000);
+  window.setInterval(updateElapsed, 1000);
+}
+function updateElapsed() {
+  var el = document.getElementById("elapsed");
+  if (el) el.innerHTML = formatElapsed(new Date().getTime() - progressStartedAt);
+}
+function pollStatus() {
+  try {
+    var st = readJson(STATUS_FILE);
+    if (!st) return;
+    lastStatus = st;
+    if (st.startedAtMs) progressStartedAt = st.startedAtMs;
+    if (st.device) ui.device = st.device;
+    if (st.phases) ui.phases = st.phases;
+    var percent = Math.max(0, Math.min(100, st.percent || 0));
+    var phaseIndex = Math.max(0, Math.min(5, st.phaseIndex || 0));
+    document.getElementById("bigPercent").innerHTML = percent + "%";
+    document.getElementById("phaseLabel").innerHTML = "Fase " + (phaseIndex + 1) + " de 6 · " + esc(st.phaseName || phases()[phaseIndex]);
+    if (st.title) document.getElementById("progressTitle").innerHTML = esc(st.title);
+    if (st.message) document.getElementById("progressText").innerHTML = esc(st.message);
+    document.getElementById("segments").innerHTML = segmentHtml(percent, phaseIndex);
+    document.getElementById("progressRail").innerHTML = rail(phaseIndex, "progress");
+    if (st.log != null) {
+      var log = document.getElementById("log");
+      log.innerHTML = esc(st.log);
+      log.scrollTop = log.scrollHeight;
+    }
+    updateElapsed();
+  } catch (e) {}
+}
+function summaryRows() {
+  var rows = ui.summary || [];
+  var html = '<table class="summary">';
+  for (var i = 0; i < rows.length; i++) {
+    html += '<tr><td>' + esc(rows[i].label) + '</td><td>' + esc(rows[i].value) + '</td></tr>';
+  }
+  return html + '</table>';
+}
+function logDetails() {
+  if (!ui.log) return "";
+  return '<div style="margin-top:12px"><button class="secondary" style="margin-left:0" onclick="toggleLog()">Ver registro técnico</button>' +
+    '<div id="finalLog" style="display:none;margin-top:9px"><div id="log" style="height:220px">' + esc(ui.log) + '</div></div></div>';
+}
+function toggleLog() {
+  var box = document.getElementById("finalLog");
+  box.style.display = box.style.display == "none" ? "block" : "none";
+}
+function renderSuccess() {
+  document.getElementById("content").innerHTML =
+    '<div class="layout">' + rail(5, "success") + '<div class="main">' +
+    '<div class="center"><div class="bigicon">✓</div>' +
+    '<h1>Fase 1 del despliegue finalizada sin errores</h1>' +
+    '<p class="subtitle">Windows y la configuración inicial están aplicados. El equipo <b>no se reiniciará solo</b>.</p></div>' +
+    '<div class="okbox"><b>Antes de reiniciar:</b> retira el pendrive USB para que el equipo arranque desde el disco interno. ' +
+    'En el siguiente arranque continuará la fase 2: aplicaciones y configuración final.</div>' +
+    '<div class="panel" style="margin-top:15px"><h2>Resumen</h2>' + summaryRows() + logDetails() + '</div>' +
+    '<div class="actions"><button class="secondary" onclick="finishAction(\'stay\')">Quedarme en WinPE</button>' +
+    '<button class="primary" onclick="finishAction(\'reboot\')">Reiniciar ahora</button></div>' +
+    '</div><div class="clear"></div></div>';
+}
+function renderError() {
+  var phaseIndex = ui.phaseIndex || 0;
+  document.getElementById("content").innerHTML =
+    '<div class="layout">' + rail(phaseIndex, "error") + '<div class="main">' +
+    '<div class="center"><div class="bigicon error">!</div>' +
+    '<h1>El despliegue se ha detenido</h1>' +
+    '<p class="subtitle">No se ha reiniciado ni apagado el equipo. Revisa el error antes de decidir qué hacer.</p></div>' +
+    '<div class="warning danger"><b>Código ' + esc(ui.errorCode || "ZD-WINPE-001") + ' · Paso ' + (phaseIndex + 1) + ' de 6 · ' +
+    esc(ui.phaseName || phases()[phaseIndex]) + '</b><br><br>' + esc(ui.errorMessage || "Error desconocido.") + '</div>' +
+    '<div class="panel"><h2>Contexto y acciones</h2>' + summaryRows() +
+    '<p class="hint">Conserva esta pantalla y el registro para soporte. No retires el USB hasta que te lo indiquen. ' +
+    'Si el error fue antes de borrar el disco, puedes cerrar y revisar la configuración sin cambios en el equipo.</p>' +
+    logDetails() + '</div>' +
+    '<div class="actions"><button class="primary" onclick="finishAction(\'stay\')">Cerrar y quedarme en WinPE</button></div>' +
+    '</div><div class="clear"></div></div>';
+}
+function renderBackupConfirm() {
+  var details = ui.backupDetails || [];
+  var list = "";
+  for (var i = 0; i < details.length; i++) {
+    list += '<li style="margin-bottom:7px">' + esc(details[i]) + '</li>';
+  }
+  document.getElementById("content").innerHTML =
+    '<div class="layout">' + rail(0, "error") + '<div class="main">' +
+    '<div class="center"><div class="bigicon error">!</div>' +
+    '<h1>' + esc(ui.backupTitle || "El backup no se ha completado") + '</h1>' +
+    '<p class="subtitle">El disco destino <b>todavía no se ha borrado</b> y no se ha consumido ningún uso del USB.</p></div>' +
+    '<div class="warning danger"><ul style="margin:0;padding-left:19px">' + list + '</ul></div>' +
+    '<label class="checkrow" style="background:white;border:1px solid #dbe5f1">' +
+    '<input id="confirmNoBackup" type="checkbox" onchange="document.getElementById(\'continueNoBackupBtn\').disabled = !this.checked">' +
+    'Entiendo que los datos no quedarán salvados por completo y quiero borrar el disco igualmente.</label>' +
+    '<div class="actions">' +
+    (ui.allowBack ? '<button class="secondary" onclick="finishAction(\'backToSetup\')">Volver a las opciones</button>' : '') +
+    '<button class="secondary" onclick="finishAction(\'cancel\')">Cancelar sin borrar nada</button>' +
+    '<button id="continueNoBackupBtn" class="dangerbtn" disabled onclick="finishAction(\'continueWithoutBackup\')">Borrar sin backup completo</button></div>' +
+    '</div><div class="clear"></div></div>';
+}
+function finishAction(action) {
+  writeJson(RESULT_FILE, { action: action });
+  window.close();
+}
+window.onload = function() {
+  try {
+    ui = readJson(UI_FILE) || { screen:"error", errorMessage:"No se encontró la configuración de la interfaz WinPE." };
+    setBrand();
+    if (ui.screen == "setup") renderSetup();
+    else if (ui.screen == "backupConfirm") renderBackupConfirm();
+    else if (ui.screen == "progress") renderProgress();
+    else if (ui.screen == "success") renderSuccess();
+    else renderError();
+  } catch (e) {
+    document.getElementById("content").innerHTML = '<h1>Error de interfaz</h1><p>' + esc(e.message) + '</p>';
+  }
+};
+</script>
+</head>
+<body>
+<div id="shell"><div id="card">
+  <div id="header"><img id="logo" alt="" /><span id="brand">ZeroDeploy</span><span id="brandSub">Despliegue Windows · WinPE</span><span id="modeBadge">WinPE</span></div>
+  <div id="accent"></div>
+  <div id="content"></div>
+</div></div>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<Window x:Class="ZeroDeploy.UI.ComputerSetupDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Identificación del Equipo y Dominio"
+        Width="460"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="#F8F9FA"
+        Foreground="#111827"
+        FontFamily="Segoe UI">
+
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="Identificación y Dominio" FontSize="19" FontWeight="Bold" Foreground="#111827"/>
+            <Border Width="40" Height="3" Background="#D93829" HorizontalAlignment="Left" CornerRadius="2" Margin="0,6,0,6"/>
+            <TextBlock Text="Introduce tus credenciales de dominio si deseas unir el equipo a la red corporativa ahora."
+                       FontSize="12" Foreground="#6B7280" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="16">
+            <StackPanel>
+                <StackPanel x:Name="ComputerNamePanel">
+                    <TextBlock Text="Nombre del equipo" FontSize="12" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4"/>
+                    <TextBox x:Name="ComputerNameBox" Height="34" Padding="8,6" FontSize="13"
+                             BorderBrush="#D1D5DB" BorderThickness="1" Margin="0,0,0,14"/>
+                </StackPanel>
+
+                <CheckBox x:Name="JoinDomainCheckBox" Content="Unir equipo al dominio corporativo"
+                          FontSize="13" FontWeight="SemiBold" Foreground="#111827" IsChecked="True" Margin="0,0,0,12"
+                          Checked="JoinDomainCheckBox_Changed" Unchecked="JoinDomainCheckBox_Changed"/>
+
+                <StackPanel x:Name="DomainFieldsPanel">
+                    <TextBlock Text="Dominio Active Directory (ej. empresa.local)" FontSize="12" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4"/>
+                    <TextBox x:Name="DomainNameBox" Height="34" Padding="8,6" FontSize="13"
+                             BorderBrush="#D1D5DB" BorderThickness="1" Margin="0,0,0,12"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Usuario (DOMINIO\usuario)" FontSize="12" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4"/>
+                            <TextBox x:Name="UsernameBox" Height="34" Padding="8,6" FontSize="13"
+                                     BorderBrush="#D1D5DB" BorderThickness="1"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Contraseña" FontSize="12" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4"/>
+                            <PasswordBox x:Name="PasswordBox" Height="34" Padding="8,6" FontSize="13"
+                                         BorderBrush="#D1D5DB" BorderThickness="1"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,18,0,0">
+            <Button x:Name="OpenVpnBtn" Content="Abrir VPN" Style="{StaticResource SecondaryButton}"
+                    HorizontalAlignment="Left" Visibility="Collapsed" Click="OpenVpn_Click"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="SkipBtn" Content="Omitir unión" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0" Click="SkipButton_Click"/>
+                <Button x:Name="SaveBtn" Content="Unir al dominio" Style="{StaticResource PrimaryButton}" Click="SaveButton_Click"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

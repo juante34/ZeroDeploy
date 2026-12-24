@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- BORRADOR LOCAL: retirar "noindex, nofollow" solo cuando Teo apruebe dominio y publicación. -->
+  <meta name="robots" content="noindex, nofollow">
+  <title>ZeroDeploy — Reinstala Windows desde un USB, sin tocar nada más</title>
+  <meta name="description" content="ZeroDeploy crea un USB que reinstala Windows de forma desatendida para talleres, técnicos, MSP pequeños e IT: nombre de equipo, usuario local y aplicaciones listas. Free para probar, Pro para dominio, marca blanca y USB con límites. Piloto privado y precios en validación.">
+  <meta name="theme-color" content="#0b1f3a">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:title" content="ZeroDeploy — Windows listo desde un USB">
+  <meta property="og:description" content="USB desatendido para talleres, técnicos y MSP pequeños. Free para empezar; Pro para dominio, perfiles por cliente y marca blanca. Piloto privado, precios en validación.">
+  <!-- Al publicar: añadir aquí la URL canónica y og:url con el dominio aprobado por Teo. -->
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido principal</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#inicio" aria-label="ZeroDeploy, ir al inicio">
+        <span class="brand-mark" aria-hidden="true">Z</span>
+        <span class="brand-name">ZeroDeploy</span>
+        <span class="brand-badge">Piloto privado</span>
+      </a>
+
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="navegacion-principal" data-nav-toggle>
+        <span class="visually-hidden">Abrir o cerrar la navegación</span>
+        <span aria-hidden="true">☰</span>
+      </button>
+
+      <nav class="site-nav" id="navegacion-principal" aria-label="Navegación principal" data-nav>
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#free-pro">Free vs Pro</a>
+        <a href="#para-quien">Para quién</a>
+        <a href="#precios">Precios</a>
+        <a href="#faq">FAQ</a>
+        <a class="button button-small" href="#piloto">Solicitar piloto</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="contenido">
+    <!-- ================= HERO ================= -->
+    <section class="hero" id="inicio">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Para talleres, técnicos, MSP pequeños e IT</p>
+          <h1>Arranca desde el USB. Windows queda instalado y listo.</h1>
+          <p class="lead">
+            ZeroDeploy convierte un pendrive en tu instalador de taller: reinstala
+            Windows de forma desatendida, pone el nombre del equipo, crea el usuario
+            local e instala las aplicaciones que elijas. Sin scripts a la vista,
+            sin repetir el mismo proceso a mano en cada equipo.
+          </p>
+          <div class="hero-actions">
+            <a class="button" href="#piloto">Quiero entrar en el piloto</a>
+            <a class="button button-ghost" href="#free-pro">Ver Free vs Pro</a>
+          </div>
+          <p class="hero-note">
+            Producto en validación con pilotos guiados, empezando por equipos de
+            laboratorio. Sin promesas de resultados garantizados.
+          </p>
+          <ul class="hero-points">
+            <li><strong>Free</strong> para probar: 10 despliegues por USB/perfil, un perfil guardado, marca ZeroDeploy.</li>
+            <li><strong>Pro</strong> para trabajar: dominio, marca blanca, perfiles guardables por cliente, catálogo de drivers OEM y USB con límites.</li>
+            <li>Sin nube obligatoria: el USB funciona en el taller, en casa del cliente o en un proveedor.</li>
+          </ul>
+        </div>
+
+        <div class="hero-panel" aria-label="Ejemplo ilustrativo del flujo de un despliegue USB">
+          <div class="panel-head">
+            <span class="panel-dot" aria-hidden="true"></span>
+            <span class="panel-dot" aria-hidden="true"></span>
+            <span class="panel-dot" aria-hidden="true"></span>
+            <span class="panel-title">Despliegue USB · Ejemplo ilustrativo</span>
+          </div>
+          <ol class="deploy-steps">
+            <li>
+              <span class="step-status step-done" aria-hidden="true">✓</span>
+              <div>
+                <strong>USB creado con tu perfil</strong>
+                <span>Configuras una vez en el Builder gráfico y generas el pendrive.</span>
+              </div>
+            </li>
+            <li>
+              <span class="step-status step-done" aria-hidden="true">✓</span>
+              <div>
+                <strong>Arranque UEFI en WinPE</strong>
+                <span>Revisas equipo, disco destino, nombre y aplicaciones. Confirmas el borrado.</span>
+              </div>
+            </li>
+            <li>
+              <span class="step-status step-active" aria-hidden="true">…</span>
+              <div>
+                <strong>Windows aplicado</strong>
+                <span>Fases, porcentaje y registro en vivo en pantalla. Sin reinicio sorpresa al acabar.</span>
+              </div>
+            </li>
+            <li>
+              <span class="step-status" aria-hidden="true">○</span>
+              <div>
+                <strong>Primer inicio con apps</strong>
+                <span>Usuario local creado y aplicaciones instaladas según tu perfil.</span>
+              </div>
+            </li>
+          </ol>
+          <p class="panel-foot">Ilustración del flujo, no una captura del producto.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= PROBLEMA / PROPUESTA ================= -->
+    <section class="section" aria-labelledby="problema-titulo">
+      <div class="container">
+        <p class="eyebrow eyebrow-dark">El problema</p>
+        <h2 id="problema-titulo">Reinstalar Windows es fácil. Repetirlo igual 50 veces, no.</h2>
+        <p class="section-lead">
+          Cada equipo que pasa por el taller repite lo mismo: instalador de Windows,
+          asistente inicial, nombre, usuario, aplicaciones una a una y los ajustes
+          de siempre. Con un técnico sale bien; con prisas, con un junior o en manos
+          de un tercero, cada equipo sale distinto. ZeroDeploy deja ese proceso
+          fijado en un USB.
+        </p>
+
+        <div class="card-grid card-grid-3">
+          <article class="card">
+            <h3>Menos manos en cada equipo</h3>
+            <p>
+              Confirmas disco, nombre y aplicaciones en WinPE y el resto avanza solo,
+              con registro en vivo. Al terminar la primera fase no hay reinicio
+              automático: decides tú cuándo reiniciar.
+            </p>
+          </article>
+          <article class="card">
+            <h3>El mismo resultado siempre</h3>
+            <p>
+              El perfil define qué queda instalado. Da igual quién arranque el USB:
+              el equipo sale con el mismo criterio, sin depender de la memoria
+              de cada técnico.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Delegable sin regalar tu trabajo</h3>
+            <p>
+              En Pro, el USB para proveedor o usuario final lleva aplicaciones fijas
+              y límite de instalaciones y/o fecha de caducidad, firmado para que
+              no se pueda editar el perfil a mano.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CÓMO FUNCIONA ================= -->
+    <section class="section section-alt" id="como-funciona" aria-labelledby="como-titulo">
+      <div class="container">
+        <p class="eyebrow eyebrow-dark">Cómo funciona</p>
+        <h2 id="como-titulo">Configuras una vez. Despliegas con un pendrive.</h2>
+
+        <ol class="steps-grid">
+          <li class="step-card">
+            <span class="step-number" aria-hidden="true">1</span>
+            <h3>Creas tu perfil en el Builder</h3>
+            <p>
+              En una aplicación gráfica eliges aplicaciones predefinidas/winget,
+              nombre de equipo y usuario local, y guardas tu perfil para
+              reutilizarlo. En Pro guardas un perfil por cliente —con
+              duplicar, exportar e importar—, añades dominio, scripts
+              propios, marca blanca y drivers del catálogo OEM por modelo
+              (funciones v5 en validación en el piloto).
+            </p>
+          </li>
+          <li class="step-card">
+            <span class="step-number" aria-hidden="true">2</span>
+            <h3>Generas el USB listo</h3>
+            <p>
+              Un botón prepara el pendrive arrancable UEFI con tu perfil firmado.
+              En Pro eliges tipo de USB: taller, proveedor o usuario final,
+              con sus límites.
+            </p>
+          </li>
+          <li class="step-card">
+            <span class="step-number" aria-hidden="true">3</span>
+            <h3>Arrancas y confirmas</h3>
+            <p>
+              WinPE muestra equipo, disco, TPM/Secure Boot y aplicaciones.
+              Nada se borra hasta que confirmas expresamente el disco destino.
+            </p>
+          </li>
+          <li class="step-card">
+            <span class="step-number" aria-hidden="true">4</span>
+            <h3>Windows listo al primer inicio</h3>
+            <p>
+              Tras reiniciar, la segunda fase instala las aplicaciones del perfil
+              y deja el equipo usable, con su registro de lo hecho.
+            </p>
+          </li>
+        </ol>
+
+        <div class="callout">
+          <h3>¿Y el despliegue remoto desde el RMM (Datto y similares)?</h3>
+          <p>
+            Es la fase 2 del roadmap, separada y fuera de la herramienta USB,
+            no el producto de hoy. Primero queremos que
+            el USB funcione de forma fiable y demostrable en talleres y MSP;
+            el mismo motor podrá reutilizarse después para lanzar despliegues
+            desde un RMM. Si tu necesidad principal es remota, dínoslo en el
+            piloto: nos ayuda a priorizar, pero no te lo vendemos como hecho.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FREE VS PRO ================= -->
+    <section class="section" id="free-pro" aria-labelledby="free-pro-titulo">
+      <div class="container">
+        <p class="eyebrow eyebrow-dark">Free vs Pro</p>
+        <h2 id="free-pro-titulo">Free para probar en serio. Pro para trabajar con clientes.</h2>
+        <p class="section-lead">
+          El modelo está en validación durante el piloto: la división Free/Pro y
+          los límites pueden ajustarse antes del lanzamiento comercial.
+        </p>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <caption class="visually-hidden">Comparativa de funciones entre ZeroDeploy Free y Pro</caption>
+            <thead>
+              <tr>
+                <th scope="col">Función</th>
+                <th scope="col">Free</th>
+                <th scope="col">Pro</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Windows desatendido desde USB</th>
+                <td>Sí</td>
+                <td>Sí</td>
+              </tr>
+              <tr>
+                <th scope="row">Nombre de equipo y usuario local</th>
+                <td>Sí</td>
+                <td>Sí</td>
+              </tr>
+              <tr>
+                <th scope="row">Aplicaciones predefinidas / winget, elegibles en WinPE</th>
+                <td>Sí</td>
+                <td>Sí</td>
+              </tr>
+              <tr>
+                <th scope="row">Perfiles de despliegue</th>
+                <td>1 perfil guardado</td>
+                <td>Perfiles guardables por cliente: guardar, cargar, duplicar, exportar e importar*</td>
+              </tr>
+              <tr>
+                <th scope="row">Despliegues por USB/perfil</th>
+                <td>10</td>
+                <td>Según licencia; USB con límites configurables</td>
+              </tr>
+              <tr>
+                <th scope="row">Marca en pantalla</th>
+                <td>ZeroDeploy</td>
+                <td>Marca blanca: tu logo, nombre y colores</td>
+              </tr>
+              <tr>
+                <th scope="row">Unión a dominio</th>
+                <td>No</td>
+                <td>Sí</td>
+              </tr>
+              <tr>
+                <th scope="row">Scripts e instaladores personalizados</th>
+                <td>No</td>
+                <td>Sí</td>
+              </tr>
+              <tr>
+                <th scope="row">USB proveedor / usuario final con límite de instalaciones o fecha</th>
+                <td>No</td>
+                <td>Sí, con perfil firmado</td>
+              </tr>
+              <tr>
+                <th scope="row">Drivers</th>
+                <td>Los incluidos en Windows/la imagen; sin catálogo OEM</td>
+                <td>Catálogo de drivers OEM por fabricante/modelo y drivers propios en el paquete*</td>
+              </tr>
+              <tr>
+                <th scope="row">Salvar datos del equipo anterior y restaurarlos</th>
+                <td>No</td>
+                <td>En el producto, pendiente de validación en laboratorio*</td>
+              </tr>
+              <tr>
+                <th scope="row">Registro del despliegue</th>
+                <td>Registro en vivo en WinPE</td>
+                <td>Registro en vivo y archivo de estado; informe formal en roadmap*</td>
+              </tr>
+              <tr>
+                <th scope="row">Soporte</th>
+                <td>Documentación</td>
+                <td>Soporte asíncrono en horario laboral (objetivo, sin SLA)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="fine-print">
+          *Funciones v5 (perfiles guardables y catálogo de drivers OEM) en
+          validación en el piloto: la cobertura de drivers por modelo no se
+          promete sin probarla. Estado real, sin maquillar: salvar/restaurar datos y el registro de
+          estado existen en el kit actual y están pendientes de validación en
+          laboratorio con pilotos; un informe formal exportable es roadmap y
+          todavía no está implementado. BitLocker no se activa ni se gestiona:
+          si el equipo lo tiene activo, necesitarás su clave de recuperación
+          antes de tocar arranque o disco.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= PARA QUIÉN ================= -->
+    <section class="section section-alt" id="para-quien" aria-labelledby="para-quien-titulo">
+      <div class="container">
+        <p class="eyebrow eyebrow-dark">Segmentación honesta</p>
+        <h2 id="para-quien-titulo">Pensado para quien reinstala cada semana.</h2>
+
+        <div class="card-grid card-grid-2">
+          <article class="card card-positive">
+            <h3>Probablemente te encaja si…</h3>
+            <ul class="check-list">
+              <li>Tienes un taller o servicio técnico y preparas equipos en banco o a domicilio.</li>
+              <li>Eres un MSP pequeño que entrega equipos a clientes con tu configuración tipo.</li>
+              <li>Haces IT interno y quieres un USB estándar para reinstalar sin improvisar.</li>
+              <li>Delegas preparaciones a un proveedor o al propio usuario y quieres poner límites.</li>
+              <li>Quieres tu marca en pantalla cuando entregas el equipo (Pro).</li>
+            </ul>
+          </article>
+          <article class="card card-neutral">
+            <h3>Probablemente no es tu producto principal si…</h3>
+            <ul class="check-list check-list-neutral">
+              <li>Ya tienes Intune + Autopilot bien implantado y cubre tu parque.</li>
+              <li>Necesitas hoy despliegue 100&nbsp;% remoto sin tocar el equipo: eso es fase 2.</li>
+              <li>Reinstalas un equipo al año: el instalador oficial de Microsoft te basta.</li>
+              <li>Buscas un MDM, un antivirus o gestión completa: esto no lo es.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SEGURIDAD / LICENCIAS ================= -->
+    <section class="section" id="seguridad" aria-labelledby="seguridad-titulo">
+      <div class="container">
+        <p class="eyebrow eyebrow-dark">Seguridad y licencias</p>
+        <h2 id="seguridad-titulo">Lo que debe quedar claro antes del primer despliegue.</h2>
+
+        <div class="card-grid card-grid-3">
+          <article class="card">
+            <h3>Perfil firmado y límites</h3>
+            <ul class="check-list">
+              <li>El perfil del USB va firmado; WinPE rechaza perfiles modificados, caducados o sin usos.</li>
+              <li>El uso se reserva al confirmar el borrado, antes de limpiar el disco.</li>
+              <li>Limitación honesta: un USB offline se puede clonar sector a sector; el control comercial fuerte requerirá activación online (roadmap).</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>Licencias de Windows</h3>
+            <ul class="check-list">
+              <li>ZeroDeploy no incluye licencias de Microsoft Windows.</li>
+              <li>Cada equipo debe contar con su licencia válida; la activación dependerá de esa licencia y de las condiciones de Microsoft.</li>
+              <li>Las aplicaciones de terceros se instalan según las licencias de cada cliente.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>Datos y borrado</h3>
+            <ul class="check-list">
+              <li>Reinstalar borra el disco destino: copia de seguridad previa y confirmación expresa, siempre.</li>
+              <li>Salvar/restaurar datos (Pro) está en validación; no sustituye a una copia de seguridad verificada.</li>
+              <li>BitLocker no se gestiona: ten localizada la clave de recuperación si el equipo está cifrado.</li>
+            </ul>
+          </article>
+        </div>
+        <p class="fine-print">
+          Sin certificaciones que anunciar todavía: cualquier afirmación de
+          seguridad se documentará y verificará antes de publicarse como garantía.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= PRECIOS ================= -->
+    <section class="section section-alt" id="precios" aria-labelledby="precios-titulo">
+      <div class="container">
+        <p class="eyebrow eyebrow-dark">Precios en validación</p>
+        <h2 id="precios-titulo">Hipótesis de precios, no una oferta cerrada.</h2>
+        <p class="section-lead">
+          Estas cifras son la hipótesis que estamos contrastando con talleres y
+          MSP en el piloto. <strong>No son precios finales ni una oferta
+          vinculante</strong>, no incluyen impuestos y pueden cambiar antes del
+          lanzamiento comercial.
+        </p>
+
+        <div class="card-grid card-grid-3 pricing-grid">
+          <article class="card price-card">
+            <h3>Free</h3>
+            <p class="price"><span class="price-amount">0&nbsp;€</span></p>
+            <p class="price-note">Para probar y para usos ocasionales.</p>
+            <ul class="check-list">
+              <li>Windows desatendido desde USB.</li>
+              <li>Nombre de equipo, usuario local y apps predefinidas/winget en WinPE.</li>
+              <li>1 perfil, marca ZeroDeploy.</li>
+              <li>10 despliegues por USB/perfil.</li>
+            </ul>
+            <a class="button button-secondary" href="#piloto">Pedir acceso al piloto</a>
+          </article>
+
+          <article class="card price-card price-card-featured">
+            <p class="price-flag">Hipótesis a validar</p>
+            <h3>Pro técnico</h3>
+            <p class="price"><span class="price-amount">199&nbsp;€</span> <span class="price-unit">/ año*</span></p>
+            <p class="price-note">*Hipótesis dentro del rango 149–249&nbsp;€/año en validación, sin impuestos.</p>
+            <ul class="check-list">
+              <li>Todo lo de Free, sin el límite de 10 despliegues del perfil de taller.</li>
+              <li>Dominio, scripts e instaladores personalizados.</li>
+              <li>Marca blanca, perfiles guardables por cliente y catálogo de drivers OEM (v5 en validación).</li>
+              <li>USB proveedor/usuario con límites de instalaciones o fecha.</li>
+            </ul>
+            <a class="button" href="#piloto">Validarlo en el piloto</a>
+          </article>
+
+          <article class="card price-card">
+            <p class="price-flag">Hipótesis a validar</p>
+            <h3>Pro MSP / equipo</h3>
+            <p class="price"><span class="price-amount">499&nbsp;€</span> <span class="price-unit">/ año*</span></p>
+            <p class="price-note">*Hipótesis en validación, sin impuestos; paquetes por técnicos en estudio.</p>
+            <ul class="check-list">
+              <li>Todo lo de Pro técnico para el equipo.</li>
+              <li>Perfiles guardables por cliente y USB delegables con límites.</li>
+              <li>Soporte asíncrono prioritario en horario laboral (objetivo, sin SLA).</li>
+            </ul>
+            <a class="button button-secondary" href="#piloto">Hablar del piloto</a>
+          </article>
+        </div>
+
+        <p class="fine-print">
+          Ningún importe se cobrará sin propuesta y aceptación previas. Si el
+          precio te parece barato, justo o caro, eso es justo lo que queremos
+          saber en el piloto.
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= LÍMITES ================= -->
+    <section class="section" aria-labelledby="limites-titulo">
+      <div class="container narrow">
+        <p class="eyebrow eyebrow-dark">Límites honestos</p>
+        <h2 id="limites-titulo">Lo que ZeroDeploy no promete.</h2>
+        <ul class="limits-list">
+          <li><strong>No repara hardware.</strong> Un disco dañado o una placa averiada seguirán necesitando intervención física.</li>
+          <li><strong>No es despliegue remoto todavía.</strong> Datto/RMM es fase 2 separada, fuera de la herramienta USB; hoy el producto es el USB.</li>
+          <li><strong>No garantiza el resultado en cualquier equipo.</strong> Drivers, firmware, cifrado y red influyen; por eso el piloto empieza en laboratorio.</li>
+          <li><strong>No gestiona BitLocker</strong> ni incluye licencias de Windows o de aplicaciones de terceros.</li>
+          <li><strong>Informes formales: roadmap.</strong> Hoy hay registro en vivo y archivo de estado; no vendemos un informe que no existe.</li>
+          <li><strong>Está en validación.</strong> Funciones, límites Free/Pro y precios pueden cambiar antes del lanzamiento.</li>
+          <li><strong>Reinstalar borra.</strong> Exige copia de seguridad previa y confirmación del disco destino.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= FAQ ================= -->
+    <section class="section section-alt" id="faq" aria-labelledby="faq-titulo">
+      <div class="container narrow">
+        <p class="eyebrow eyebrow-dark">Preguntas frecuentes</p>
+        <h2 id="faq-titulo">FAQ</h2>
+
+        <div class="faq-list">
+          <details>
+            <summary>Ya existe OSDCloud, que es gratuito. ¿Para qué pagar ZeroDeploy?</summary>
+            <p>
+              Pregunta legítima. OSDCloud es una herramienta gratuita y potente,
+              muy orientada a quien se mueve bien con PowerShell y quiere
+              construir su propio flujo. ZeroDeploy apunta a lo contrario:
+              configurador gráfico, perfil firmado y un USB cerrado que puedes
+              delegar a un junior, un proveedor o un usuario con límites de uso,
+              marca blanca y soporte. Si ya tienes tu flujo con OSDCloud y te
+              funciona, probablemente no nos necesitas; si quieres producto
+              empaquetado y delegable, eso es lo que validamos en el piloto.
+            </p>
+          </details>
+          <details>
+            <summary>¿Y frente a NTLite?</summary>
+            <p>
+              Son cosas distintas: NTLite sirve para personalizar y adelgazar la
+              imagen de Windows antes de instalarla. ZeroDeploy no compite en
+              editar imágenes; se ocupa del despliegue repetible desde USB:
+              perfil, aplicaciones, nombre, usuario, dominio y límites de uso.
+              Podrían incluso convivir, pero no lo vendemos como sustituto.
+            </p>
+          </details>
+          <details>
+            <summary>¿Y frente a iiDeploy u otras soluciones de despliegue?</summary>
+            <p>
+              Hay soluciones establecidas de despliegue, algunas muy completas y
+              con años de recorrido. ZeroDeploy es más estrecho a propósito:
+              USB primero, en español, para talleres y MSP pequeños que quieren
+              algo simple y delegable sin montar una plataforma. Estamos en
+              piloto; no afirmamos ser mejores que nadie, afirmamos ser más
+              simples para este caso concreto, y eso es lo que hay que validar.
+            </p>
+          </details>
+          <details>
+            <summary>¿Qué incluye exactamente Free y qué me falta si no pago?</summary>
+            <p>
+              Free: Windows desatendido desde USB, nombre de equipo, usuario
+              local, aplicaciones predefinidas/winget elegibles en WinPE, un
+              perfil, marca ZeroDeploy y 10 despliegues por USB/perfil.
+              Pro añade dominio, scripts e instaladores personalizados, perfiles
+              guardables por cliente (duplicar/exportar/importar), marca blanca,
+              USB proveedor/usuario con límites y catálogo de drivers OEM por
+              modelo más drivers propios. Perfiles y drivers OEM son v5 en
+              validación en el piloto.
+            </p>
+          </details>
+          <details>
+            <summary>¿Necesito internet o una cuenta en la nube para desplegar?</summary>
+            <p>
+              El despliegue USB está pensado para funcionar en el taller sin
+              depender de un servicio nuestro. Algunas aplicaciones winget sí
+              pueden necesitar red en el equipo destino, según las que elijas.
+              La activación online y el control fuerte de licencias son roadmap,
+              no un requisito de hoy.
+            </p>
+          </details>
+          <details>
+            <summary>¿Puedo entregar el USB a un proveedor o a un cliente?</summary>
+            <p>
+              En Pro, sí: tipo de USB proveedor o usuario final, con aplicaciones
+              fijas y límite obligatorio de instalaciones y/o fecha de caducidad,
+              en un perfil firmado que WinPE verifica. Limitación honesta: un
+              USB offline puede clonarse sector a sector; frena el uso casual y
+              la edición del perfil, no es un control absoluto.
+            </p>
+          </details>
+          <details>
+            <summary>¿Incluye la licencia de Windows? ¿Y BitLocker?</summary>
+            <p>
+              No incluye licencias: cada equipo debe tener la suya válida.
+              Tampoco activa ni gestiona BitLocker; si el equipo está cifrado,
+              ten localizada la clave de recuperación antes de cambiar arranque
+              o formatear.
+            </p>
+          </details>
+          <details>
+            <summary>¿Qué pasa con los datos del usuario al reinstalar?</summary>
+            <p>
+              Una reinstalación completa borra el disco destino. Pro incluye
+              salvar datos del equipo anterior y restaurarlos, pero está
+              pendiente de validación en laboratorio y no sustituye a una copia
+              de seguridad verificada antes de empezar.
+            </p>
+          </details>
+          <details>
+            <summary>¿Qué necesito en el PC donde creo el USB?</summary>
+            <p>
+              Windows ADK y el complemento WinPE de la misma versión. El
+              Builder los detecta y, si faltan, ofrece la instalación guiada
+              descargando los instaladores oficiales de Microsoft; no se
+              redistribuyen dentro de ZeroDeploy. Sin esos prerrequisitos no
+              se crea el USB (v5 en validación).
+            </p>
+          </details>
+          <details>
+            <summary>¿Y Datto / mi RMM?</summary>
+            <p>
+              Fase 2 separada del roadmap, fuera de la herramienta USB. Hoy no vendemos despliegue remoto: el producto
+              en validación es el USB. Si el USB valida demanda, el mismo motor
+              podrá lanzarse desde un RMM más adelante.
+            </p>
+          </details>
+          <details>
+            <summary>¿Puedo contratarlo ya?</summary>
+            <p>
+              Todavía no como producto comercial abierto. Estamos preparando un
+              piloto privado y guiado con talleres, técnicos y MSP pequeños para
+              validar el flujo, la división Free/Pro y los precios (hipótesis:
+              Pro técnico 199&nbsp;€/año, Pro MSP 499&nbsp;€/año) antes del lanzamiento.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= PILOTO / FORMULARIO ================= -->
+    <section class="section" id="piloto" aria-labelledby="piloto-titulo">
+      <div class="container pilot-grid">
+        <div>
+          <p class="eyebrow eyebrow-dark">Piloto privado</p>
+          <h2 id="piloto-titulo">Buscamos talleres, técnicos y MSP pequeños para validar el USB.</h2>
+          <p class="section-lead">
+            El piloto es guiado y empieza en equipos de laboratorio. Nos interesa
+            contrastar el flujo real —banco de taller, domicilio, proveedor—,
+            la división Free/Pro y si 199&nbsp;€/año (técnico) o 499&nbsp;€/año
+            (MSP) tienen sentido para ti.
+          </p>
+          <ul class="check-list">
+            <li>Sin compromiso de compra por participar.</li>
+            <li>Primero laboratorio; equipos de clientes solo cuando el flujo esté verificado contigo.</li>
+            <li>Tu feedback define prioridades, límites Free/Pro y precios finales.</li>
+          </ul>
+          <p class="fine-print">
+            Esta página es un borrador local: el formulario de la derecha es una
+            demostración, no envía ni guarda ningún dato. El canal real de contacto
+            se activará cuando se apruebe la publicación.
+          </p>
+        </div>
+
+        <form class="pilot-form" data-pilot-form novalidate>
+          <p class="form-warning" role="note">
+            Formulario de demostración: no envía ni almacena datos.
+          </p>
+
+          <div class="field">
+            <label for="campo-nombre">Nombre</label>
+            <input id="campo-nombre" name="nombre" type="text" autocomplete="name" placeholder="Tu nombre">
+          </div>
+
+          <div class="field">
+            <label for="campo-empresa">Empresa / taller</label>
+            <input id="campo-empresa" name="empresa" type="text" autocomplete="organization" placeholder="Nombre de tu taller o MSP">
+          </div>
+
+          <div class="field">
+            <label for="campo-email">Correo profesional</label>
+            <input id="campo-email" name="email" type="email" autocomplete="email" placeholder="nombre@tuempresa.example">
+          </div>
+
+          <div class="field">
+            <label for="campo-perfil">Perfil</label>
+            <select id="campo-perfil" name="perfil">
+              <option value="">Selecciona una opción</option>
+              <option>Taller / servicio técnico</option>
+              <option>Técnico independiente</option>
+              <option>MSP pequeño</option>
+              <option>IT interno</option>
+              <option>Otro</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="campo-equipos">Equipos que reinstalas al mes (aprox.)</label>
+            <input id="campo-equipos" name="equipos" type="number" min="0" inputmode="numeric" placeholder="Ej.: 20">
+          </div>
+
+          <div class="field">
+            <label for="campo-mensaje">¿Qué caso te gustaría validar?</label>
+            <textarea id="campo-mensaje" name="mensaje" rows="4" placeholder="Ej.: preparar portátiles de clientes con mi marca y entregarlos sin tocar nada más"></textarea>
+          </div>
+
+          <button class="button button-block" type="submit">Solicitar plaza de piloto (demo)</button>
+          <p class="form-status" data-form-status aria-live="polite"></p>
+          <p class="fine-print">
+            Al activarse el formulario real se informará del responsable del tratamiento,
+            la finalidad y tus derechos antes de enviar nada.
+          </p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <p class="footer-brand">
+          <span class="brand-mark" aria-hidden="true">Z</span> ZeroDeploy
+        </p>
+        <p class="footer-text">
+          Windows listo desde un USB, para talleres, técnicos, MSP pequeños e IT.
+          Producto en validación; precios en validación. Datto/RMM: fase 2 separada, fuera de la herramienta USB.
+        </p>
+      </div>
+      <nav class="footer-nav" aria-label="Navegación del pie de página">
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#free-pro">Free vs Pro</a>
+        <a href="#para-quien">Para quién</a>
+        <a href="#precios">Precios en validación</a>
+        <a href="#faq">FAQ</a>
+        <a href="#piloto">Piloto</a>
+      </nav>
+    </div>
+    <div class="container footer-legal">
+      <p>
+        Microsoft, Windows, Intune, Autopilot, Datto, OSDCloud, NTLite e iiDeploy
+        son marcas o proyectos de sus respectivos propietarios. Su mención es
+        únicamente descriptiva, para situar el producto, y no implica afiliación,
+        patrocinio ni respaldo.
+      </p>
+      <p>© <span data-year>2026</span> ZeroDeploy. Borrador local sin publicar.</p>
+    </div>
+  </footer>
+</body>
+</html>

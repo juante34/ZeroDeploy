@@ -1,0 +1,119 @@
+{
+  "license": {
+    "edition": "free",
+    "source": "default",
+    "activatedAtUtc": null
+  },
+  "branding": {
+    "companyName": "ZeroDeploy",
+    "logoPath": "Assets\\zerodeploy-default.png",
+    "showCompanyTextWithLogo": false,
+    "accentColor": "#0078FF",
+    "sidebarColor": "#000000",
+    "backgroundColor": "#F8F9FA",
+    "cardColor": "#FFFFFF",
+    "title": "Configuración Automática del Equipo",
+    "subtitle": "Estamos preparando tu ordenador con las herramientas necesarias. Por favor, no apagues el equipo."
+  },
+  "autoStartSeconds": 0,
+  "defaultDomain": "",
+  "targetWindowsEdition": "Windows 11 Pro",
+  "emergencyExitPin": "",
+  "apps": [
+    {
+      "id": "chrome",
+      "name": "Google Chrome",
+      "description": "Navegador web de Google",
+      "category": "Optional",
+      "isDefaultSelected": true,
+      "isPredefined": true,
+      "installerType": "Winget",
+      "localPath": "",
+      "arguments": "",
+      "wingetId": "Google.Chrome",
+      "chocoId": "",
+      "estimatedSeconds": 60,
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "7zip",
+      "name": "7-Zip",
+      "description": "Compresor de archivos",
+      "category": "Optional",
+      "isDefaultSelected": true,
+      "isPredefined": true,
+      "installerType": "Winget",
+      "localPath": "",
+      "arguments": "",
+      "wingetId": "7zip.7zip",
+      "chocoId": "",
+      "estimatedSeconds": 20,
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "acrobat-reader",
+      "name": "Adobe Acrobat Reader",
+      "description": "Lector de PDF de Adobe",
+      "category": "Optional",
+      "isDefaultSelected": true,
+      "isPredefined": true,
+      "installerType": "Winget",
+      "localPath": "",
+      "arguments": "",
+      "wingetId": "Adobe.Acrobat.Reader.64-bit",
+      "chocoId": "",
+      "estimatedSeconds": 60,
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "vlc",
+      "name": "VLC media player",
+      "description": "Reproductor multimedia",
+      "category": "Optional",
+      "isDefaultSelected": false,
+      "isPredefined": true,
+      "installerType": "Winget",
+      "localPath": "",
+      "arguments": "",
+      "wingetId": "VideoLAN.VLC",
+      "chocoId": "",
+      "estimatedSeconds": 30,
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "notepad-plus-plus",
+      "name": "Notepad++",
+      "description": "Editor de texto avanzado",
+      "category": "Optional",
+      "isDefaultSelected": false,
+      "isPredefined": true,
+      "installerType": "Winget",
+      "localPath": "",
+      "arguments": "",
+      "wingetId": "Notepad++.Notepad++",
+      "chocoId": "",
+      "estimatedSeconds": 20,
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "firefox",
+      "name": "Mozilla Firefox",
+      "description": "Navegador web de Mozilla",
+      "category": "Optional",
+      "isDefaultSelected": false,
+      "isPredefined": true,
+      "installerType": "Winget",
+      "localPath": "",
+      "arguments": "",
+      "wingetId": "Mozilla.Firefox",
+      "chocoId": "",
+      "estimatedSeconds": 60,
+      "timeoutSeconds": 900
+    }
+  ],
+  "usbProfile": {
+    "mode": "workshop",
+    "maxInstallations": 10,
+    "expiresOn": null
+  }
+}

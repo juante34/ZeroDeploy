@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ZeroDeploy.Staging</AssemblyName>
+    <RootNamespace>ZeroDeploy.Staging</RootNamespace>
+    <!-- Publicación prevista en Windows: win-x64 self-contained single-file. -->
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ZeroDeploy.Engine.Core\ZeroDeploy.Engine.Core.csproj" />
+  </ItemGroup>
+</Project>

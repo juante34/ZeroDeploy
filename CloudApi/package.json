@@ -1,0 +1,1 @@
+{"description":"Prototipo local de la API cloud de ZeroDeploy (Workers + D1 + R2), sin dependencias externas.","engines":{"node":">=18"},"name":"zerodeploy-cloudapi","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev","test":"node --test"},"type":"module","version":"0.1.0-prototype"}

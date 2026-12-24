@@ -1,0 +1,26 @@
+name: Release
+on:
+  push: { tags: ['v*.*.*'] }
+permissions: { contents: write }
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    environment: production-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Build release
+        shell: pwsh
+        run: ./scripts/build-release.ps1 -Version ($env:GITHUB_REF_NAME -replace '^v','')
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true
+          draft: true

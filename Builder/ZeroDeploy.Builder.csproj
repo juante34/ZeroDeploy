@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>ZeroDeploy.Builder</AssemblyName>
+    <RootNamespace>ZeroDeploy.Builder</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Assets\zerodeploy.ico</ApplicationIcon>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <Version>1.0.0</Version>
+    <!-- Release comercial sin laboratorio: dotnet publish -p:ZeroDeployDisableLab=true
+         define ZERODEPLOY_DISABLE_LAB y el modo LAB queda imposible aunque
+         exista lab-mode.json o ZERODEPLOY_LAB=1. El kit comercial tampoco
+         debe incluir lab-mode.json (ver Licensing/README-LICENSING.md). -->
+    <ZeroDeployDisableLab Condition="'$(ZeroDeployDisableLab)' == ''">false</ZeroDeployDisableLab>
+    <DefineConstants Condition="'$(ZeroDeployDisableLab)' == 'true'">$(DefineConstants);ZERODEPLOY_DISABLE_LAB</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Tests de licencias: proyecto aparte, no forma parte del Builder. -->
+    <Compile Remove="Tests\**\*.cs" />
+    <None Remove="Tests\**\*" />
+    <Page Remove="Tests\**\*.xaml" />
+  </ItemGroup>
+
+</Project>

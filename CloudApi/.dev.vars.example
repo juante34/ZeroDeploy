@@ -1,0 +1,5 @@
+# Copia a .dev.vars para `wrangler dev` local. Solo nombres/placeholders.
+# .dev.vars está en .gitignore: nunca subas valores reales.
+ADMIN_TOKEN=replace-with-a-long-random-local-only-value
+# SIGNING_KEY_JWK={"kty":"EC","crv":"P-256","x":"...","y":"...","d":"..."}
+# Si se omite en local, el prototipo genera una clave efímera por arranque.

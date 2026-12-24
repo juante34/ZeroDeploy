@@ -1,0 +1,296 @@
+﻿ZeroDeploy - Kit de prueba USB v5.1 (auditoría de seguridad y particionado)
+
+NOVEDADES v5.1 (auditoría mientras cenabas, ver Operations/AUDITORIA_V5.md)
+- Con varios discos internos WinPE ya NO elige el más grande: en taller
+  eliges el disco por número/serie; en proveedor/usuario aborta si hay
+  ambigüedad. Identidad revalidada justo antes de borrar.
+- Preflight completo antes de reservar uso (imagen/edición exactas, UEFI,
+  disco, archivos): si falla antes de limpiar, el uso se devuelve.
+- Letras EFI/Windows/Recovery dinámicas y verificadas; EFI interna
+  512 MB + partición Recovery con WinRE registrado; BCD verificado y
+  fallback EFI\Boot\bootx64.efi en el disco interno.
+- Clave local aleatoria por despliegue (se muestra en la pantalla final;
+  anótala y cámbiala). Ya no hay CHANGE_ME entregado. PIN de salida IT
+  solo como hash en el USB. Firma de backup verificada en WinPE.
+- Un deploy-meta.json en el USB ya no salta el perfil firmado ni los
+  límites: Datto/RMM sigue fase 2 separada.
+
+MODELO USB PRIMERO: FREE Y PRO (en validación)
+- El producto es el USB. Datto/RMM queda como fase 2 separada, fuera de
+  la herramienta USB (carpeta Fase2-Datto-RMM en el repo): no va en este
+  kit, no se prueba ni se promete aquí. Si ves un botón o exportador Datto
+  en el Builder, anótalo como resto a retirar, no lo uses.
+- Free: Windows desatendido desde USB, nombre de equipo, usuario local,
+  aplicaciones predefinidas/winget elegibles en WinPE, UN perfil guardado,
+  marca ZeroDeploy y 10 despliegues por USB/perfil. Drivers: los incluidos
+  en Windows/la imagen; SIN catálogo de drivers OEM ni paquetes propios.
+- Pro: unión a dominio, scripts e instaladores personalizados, perfiles
+  guardables por cliente (guardar, cargar, duplicar, exportar e importar),
+  marca blanca, USB proveedor/usuario final con límite de instalaciones
+  y/o fecha, catálogo de drivers OEM por fabricante/modelo y drivers
+  propios incluidos en el paquete.
+- Precios hipótesis de validación, NO cerrados: Pro técnico 199 EUR/año
+  (rango a contrastar 149-249), Pro MSP 499 EUR/año o paquetes. Sin
+  impuestos; nada se cobra sin propuesta y aceptación previas.
+- Estado real, sin maquillar:
+  * Salvar datos del equipo anterior y restaurarlos (Pro): existe en el
+    kit (copia al USB en WinPE y restauración en UsersBackup_Restored),
+    pendiente de validación en laboratorio. No sustituye a una copia de
+    seguridad verificada.
+  * Registro: en vivo en WinPE + archivo de estado (winpe-status.json) y
+    resumen de fase 1. Un informe formal exportable es roadmap, aún no
+    está implementado.
+  * Drivers: en Pro, catálogo OEM (elegir fabricante/modelo y descargar o
+    incluir el paquete) y drivers propios inyectados con DISM si existen;
+    en Free no hay catálogo OEM. Cobertura por modelo en validación: no
+    prometas un modelo concreto sin probarlo antes en laboratorio.
+  * BitLocker: NO se activa ni se gestiona. Si el equipo está cifrado,
+    ten la clave de recuperación antes de tocar arranque o disco.
+
+NOVEDADES V5 (a validar en esta prueba)
+- Perfiles guardables: guardar, cargar, duplicar, exportar e importar
+  perfiles de configuración (marca, apps, dominio, tipo de USB y límites).
+  Free: un único perfil guardado. Pro: varios perfiles por cliente.
+  Exportar/importar sirve para copia de seguridad y para pasar un perfil
+  entre PCs del taller; un perfil importado no salta el gating Free/Pro ni
+  las restricciones de usos/fecha del USB que se cree con él.
+- Prerrequisitos ADK/WinPE detectados e instalables desde Microsoft: el
+  Builder detecta Windows ADK y el complemento WinPE (misma versión) y, si
+  faltan, ofrece la instalación guiada descargando los instaladores
+  oficiales de Microsoft. El kit NO redistribuye ADK/WinPE. Sin ADK/WinPE
+  no se crea el USB y el pendrive no se toca.
+- Apartado 3 simplificado, sin botones redundantes: el apartado 3 (Motor
+  Windows / WinPE) muestra estado y prerrequisitos y la edición/versión de
+  Windows; no duplica botones manuales de descargar, construir WinPE,
+  sincronizar ni exportar Datto. Esas acciones las hace el flujo único
+  «Crear USB listo» del apartado 4 cuando hacen falta.
+- Arquitectura simplificada Setup + autounattend: WinPE verifica equipo,
+  disco y perfil firmado, prepara el arranque y lanza el Setup oficial de
+  Windows con autounattend.xml; la fase 2 (primer inicio) instala apps y
+  ajustes. Menos aplicación manual de imagen, más comportamiento estándar
+  de Windows. A validar: nombre, usuario local, edición y reinicios.
+- Restricciones de usos y fecha: límite de instalaciones y/o fecha de
+  caducidad en el perfil firmado (obligatorio en proveedor/usuario final
+  Pro; en taller Pro opcional; Free fijo en 10). WinPE rechaza perfil
+  editado, caducado o sin usos, y reserva el uso al confirmar el borrado.
+- Datto fuera: Datto/RMM es fase 2 separada (Fase2-Datto-RMM), fuera de la
+  herramienta USB y de este kit.
+
+COMO PROBAR FREE Y PRO EN LABORATORIO
+Solo VM con snapshot o equipo de laboratorio. Esto formatea el disco destino.
+1. FREE: crea un USB de taller con un perfil y marca ZeroDeploy. Comprueba
+   nombre de equipo, usuario local, selector de apps en WinPE y que el
+   contador permite 10 despliegues por USB/perfil y bloquea el 11.º
+   (puedes simularlo bajando el límite en una build de laboratorio).
+   Comprueba también que dominio, marca blanca, scripts personalizados y
+   USB proveedor/usuario NO están disponibles en Free.
+2. PRO taller: perfil por cliente con marca blanca, script/instalador
+   personalizado y drivers en el paquete. Despliega y verifica primer
+   inicio, apps, script ejecutado y drivers aplicados.
+3. PRO dominio: en una VM/red de laboratorio con dominio de prueba,
+   verifica la unión a dominio con credenciales de laboratorio (nunca de
+   producción ni de empresa en el kit).
+4. PRO proveedor/usuario: apps fijas, límite pequeño (p. ej. 2 usos) y/o
+   fecha cercana. Verifica que WinPE rechaza perfil editado, caducado o
+   sin usos, y que el uso se reserva al confirmar el borrado.
+5. PRO datos: equipo con Windows anterior y archivos de prueba en el
+   perfil de usuario; activa salvar datos, despliega y comprueba la
+   restauración en UsersBackup_Restored. Anota qué se salvó y qué no.
+6. PERFILES (v5): en Pro crea dos perfiles por cliente, guarda, carga,
+   duplica uno, expórtalo, bórralo de la lista e impórtalo; comprueba que
+   marca/apps/dominio/límites vuelven tal cual. En Free comprueba que no
+   puedes guardar un segundo perfil ni usar un perfil importado Pro para
+   saltarte dominio, marca blanca o el límite de 10.
+7. PRERREQUISITOS (v5): en una VM/PC sin ADK, abre el Builder: debe decir
+   que faltan ADK/WinPE y ofrecer instalarlos desde Microsoft (instaladores
+   oficiales, misma versión, como administrador). Instala, reabre o
+   re-detecta y comprueba que el estado pasa a OK sin tocar el pendrive.
+   Repite con solo ADK sin complemento WinPE: debe seguir bloqueando.
+8. APARTADO 3 (v5): comprueba que no hay botones redundantes de descarga/
+   WinPE/sincronización/Datto y que crear el USB desde el apartado 4 hace
+   esos pasos solo si faltan. Anota cualquier botón duplicado que veas.
+9. DRIVERS (v5): en Free comprueba que no hay catálogo OEM. En Pro elige
+   un modelo del catálogo OEM (o drivers propios), crea el USB y verifica
+   en el equipo de laboratorio red/almacenamiento tras el primer inicio.
+10. En cada prueba guarda: foto de la pantalla final/error, registro en
+   vivo, winpe-status.json si existe, modelo, UEFI/Secure Boot y modo
+   (Free/Pro, taller/proveedor/usuario). Sin contraseñas ni datos reales.
+
+NOVEDADES V3
+- Builder con tipo de USB: Taller / técnicos, Proveedor o Usuario final.
+- Taller: selector de aplicaciones en WinPE.
+- Proveedor y usuario final: aplicaciones fijas y límite obligatorio de
+  instalaciones, fecha de caducidad o ambos.
+- Perfil USB firmado; la clave pública va fijada dentro de boot.wim.
+  WinPE rechaza perfiles modificados, caducados o sin usos disponibles.
+- Nueva GUI WinPE a pantalla completa: equipo, serie, disco, TPM/Secure Boot,
+  fases, porcentaje, barra segmentada, tiempo y registro en vivo.
+- USB GPT/UEFI reforzado: partición EFI System FAT32, fallback
+  \EFI\Boot\bootx64.efi, bootmgfw.efi, BCD reconstruido/verificado,
+  boot.sdi y sources\boot.wim. Datos en partición NTFS.
+- Al terminar la fase 1 NO hay reinicio ni apagado automático. WinPE muestra
+  «Fase 1 del despliegue finalizada sin errores», el resumen y el botón
+  «Reiniciar ahora». En error también espera acción del usuario.
+
+ANTES DE EMPEZAR
+- Usa un pendrive de 16 GB o más que puedas borrar entero.
+- Prueba solo en VM con snapshot o equipo de laboratorio. Esto formatea el
+  disco destino.
+- Necesitas Windows ADK + complemento WinPE de la misma versión. El Builder
+  los detecta y, si faltan, ofrece instalarlos desde Microsoft con
+  instalación guiada (descarga oficial; puede pedir administrador y
+  tardar). No se incluyen en el kit ni se redistribuyen.
+- Necesitas .NET 8 Desktop Runtime para abrir el Builder.
+- La cuenta local es "usuario" con clave temporal aleatoria por
+  despliegue, mostrada en la pantalla final de WinPE. Anótala y cámbiala
+  al entregar el equipo.
+- El Builder creará .zerodeploy-usb-signing-key.pkcs8 en su carpeta.
+  Protégela y haz copia segura: quien la tenga puede firmar perfiles USB.
+  No la copies dentro del pendrive ni la compartas con clientes.
+
+PLAN FREE / PRO (USB PRIMERO)
+- Free (por defecto): un único perfil guardado de taller,
+  máximo 10 despliegues por USB, marca ZeroDeploy, sin dominio, sin scripts/
+  instaladores ni archivos de escritorio personalizados, sin marca blanca
+  y sin catálogo de drivers OEM. Solo apps predefinidas del catálogo
+  Winget, elegibles en WinPE, y drivers incluidos en Windows/la imagen.
+- Pro de laboratorio: botón «Activar Pro de prueba local» en la barra
+  lateral del Builder. Desbloquea dominio, scripts/instaladores, escritorio,
+  marca blanca y USB de proveedor/usuario final con límite de instalaciones
+  y/o fecha. Es solo laboratorio local: no hay pagos ni activación real
+  todavía, y el perfil firmado lo marca como Pro de laboratorio.
+- Datto/RMM queda como fase 2 separada, fuera de la herramienta USB; el
+  flujo principal y único de este kit es USB.
+- El perfil firmado ahora es v2 e incluye plan y catálogo permitido: WinPE
+  rechaza un USB Free con otro modo, más de 10 despliegues, dominio o apps
+  personalizadas. Los USB/perfiles v1 antiguos hay que recrearlos; el
+  Builder reconstruye WinPE automáticamente al crear el USB.
+- Perfiles guardables v5: Free un perfil guardado; Pro varios por cliente
+  con guardar/cargar/duplicar/exportar/importar. Si tu build aún muestra un
+  único apps.json sin gestión de perfiles, anótalo: es fallo de la v5.
+
+CREAR EL USB
+1. Descomprime el kit y abre ZeroDeploy.Builder.exe como administrador.
+   El plan actual (Free o Pro de laboratorio) se ve en la barra lateral.
+   Si faltan ADK/WinPE, el Builder lo detecta y ofrece instalarlos desde
+   Microsoft antes de seguir; sin ellos no se toca el pendrive.
+2. Carga o crea tu perfil guardado (Pro: uno por cliente; duplicar/
+   exportar/importar según necesites) y revisa marca y aplicaciones. En
+   Aplicaciones, marca «Incluir por defecto y en USB de proveedor/usuario
+   final» en las apps fijas. En Pro, elige drivers del catálogo OEM por
+   fabricante/modelo o drivers propios si el modelo los necesita.
+3. Apartado 3: solo estado/prerrequisitos y edición/versión de Windows,
+   sin botones redundantes. Ve a 4. Crear USB listo y elige el tipo:
+   - Taller / técnicos: el técnico elige apps en WinPE. En Free, máximo 10
+     despliegues; en Pro, límite opcional.
+   - Proveedor (Pro): apps fijas. Límite de instalaciones y/o fecha obligatorio.
+   - Usuario final (Pro): experiencia simplificada, apps fijas y límite obligatorio.
+4. Revisa el resumen, conecta el pendrive y pulsa
+   «Crear USB listo para desplegar». Confirma el pendrive exacto.
+5. El Builder guarda el perfil firmado, descarga Windows si falta,
+   construye WinPE con GUI HTA si falta o cambió, y crea el USB GPT/UEFI.
+   Arquitectura v5: Setup oficial de Windows + autounattend.xml lanzados
+   desde WinPE tras verificar perfil, disco y restricciones.
+
+DESPLEGAR
+1. Arranca en modo UEFI desde el USB.
+2. En WinPE revisa equipo, disco destino, nombre, datos a salvar y apps.
+   En taller puedes cambiar apps; en proveedor/usuario están fijas.
+3. Marca la confirmación de borrado y pulsa «Borrar disco e instalar Windows».
+   El uso se reserva en ese momento, antes de limpiar el disco. Si después
+   falla el hardware o la imagen, ese uso queda consumido.
+4. Durante la instalación verás fase, porcentaje, tiempo y registro.
+   No apagues ni retires el USB.
+5. Al acabar verás «Fase 1 del despliegue finalizada sin errores».
+   Retira el pendrive y pulsa «Reiniciar ahora». No hay cuenta atrás ni
+   reinicio automático. También puedes quedarte en WinPE.
+6. En el siguiente arranque continúa la fase 2 con las aplicaciones elegidas
+   o fijadas según el tipo de USB.
+
+PRUEBA SIN WIFI / SIN RED (postinstalacion, kit v4)
+Contexto: en una prueba real Windows se instalo pero, sin WiFi conectado, la
+postinstalacion no espero conexion ni instalo las apps. Corregido asi:
+- Antes de cualquier app que se descarga (winget/Chocolatey), si no hay
+  conexion util la UI muestra «Esperando conexion a Internet» con diagnostico
+  (adaptadores, IP, puerta de enlace, DNS, HTTPS y fuente winget), botones
+  para conectar Wi-Fi aqui, abrir la configuracion Wi-Fi/Ethernet de Windows
+  y «Reintentar ahora». Sondea la red cada 5 segundos y continua sola al
+  conectar. Las apps con instalador local van primero y no esperan red.
+- winget/Chocolatey reintentan fallos de red con espera (5s y 15s). Un fallo
+  de red no marca la app como fallida: vuelve a pendiente y a la pantalla de
+  espera. Un fallo de la app se distingue en pantalla y log.
+- Estado persistente en C:\ProgramData\ZeroDeploy\postinstall-state.json y
+  log en C:\ProgramData\ZeroDeploy\postinstall.log (sin contrasenas). Si se
+  cierra, se pospone o se reinicia sin terminar, ZeroDeploy se reanuda solo
+  en el siguiente inicio de sesion (clave Run) saltando las apps ya
+  instaladas, con tope de 50 reanudaciones automaticas anti-bucle.
+- Nunca marca «completado» si faltan apps: el final dice COMPLETO o
+  INCOMPLETO con pendientes/fallidas/saltadas y boton de reintento.
+- Saltar sin red: solo en modo taller (Free o Pro), con confirmacion
+  explicita, y queda INCOMPLETO registrado. En proveedor/usuario final (Pro)
+  no hay salto silencioso: conectar, reintentar o posponer (reanuda despues).
+- Si queda incompleto no se borra C:\ZeroDeploy (la limpieza lo respeta).
+
+Como probarlo (VM con snapshot o equipo de laboratorio):
+1. Despliega con el USB dejando el equipo SIN red: no conectes WiFi en OOBE,
+   sin cable Ethernet (en VM, adaptador de red desconectado).
+2. Al primer inicio debe aparecer la pantalla de espera con el diagnostico
+   (sin IP/puerta de enlace o sin DNS/HTTPS segun el caso) y las apps de red
+   en «Esperando conexion». No debe terminar ni decir «completado».
+3. Conecta el WiFi desde «Conectar Wi-Fi aqui» (o la configuracion de
+   Windows / cable Ethernet): en <=5s debe detectarlo y seguir instalando.
+4. Repite y, en la pantalla de espera, pulsa «Posponer» y reinicia: al
+   iniciar sesion ZeroDeploy debe reabrirse solo y seguir donde iba, sin
+   reinstalar las apps ya completadas.
+5. En taller Free, prueba «Saltar apps de red»: pide confirmacion y el final
+   debe decir INCOMPLETO con las apps saltadas. En un USB proveedor/usuario
+   (Pro) ese boton no debe existir.
+6. Revisa C:\ProgramData\ZeroDeploy\postinstall-state.json (estado, apps,
+   intentos, modo/plan) y postinstall.log (diagnostico de red y reintentos).
+   Guarda ambos junto a la foto de la pantalla para el informe, sin claves.
+
+HP, UEFI, TPM Y BITLOCKER
+- En muchos HP: enciende, pulsa Esc para el menú de inicio y después F9 para
+  Boot Device Options. Elige la entrada UEFI del pendrive, no Legacy/CSM.
+- Mantén Secure Boot activado si el equipo lo permite. El USB usa arranque
+  UEFI estándar y fallback \EFI\Boot\bootx64.efi.
+- Un TPM viejo no impide por sí solo arrancar WinPE. Pero cambiar orden de
+  arranque, Secure Boot, firmware o disco puede hacer que el Windows interno
+  protegido con BitLocker pida la clave de recuperación al volver a arrancar.
+  Ten la clave localizada antes de tocar arranque o formatear.
+- Un error tipo 0xc000000f suele apuntar a BCD o dispositivo de arranque no
+  accesible: entrada UEFI equivocada, USB no detectado, BCD apuntando a otra
+  partición o boot.wim/boot.sdi no accesibles. No prueba por sí solo que el
+  TPM sea la causa.
+- Si el HP no lista el USB: prueba otro puerto USB, desactiva Fast Boot si
+  existe, confirma que USB boot está permitido en BIOS/UEFI y recrea el USB
+  con esta v5. No desactives Secure Boot como primer paso; si lo haces para
+  diagnosticar, ten antes la clave de recuperación BitLocker.
+
+LIMITACIONES DEL CONTADOR OFFLINE
+- La firma impide editar modo, apps fijas, límite o caducidad sin la clave.
+- El contador se liga al perfil y al pendrive y WinPE falla cerrado si falta
+  o está dañado. Aun así, un USB offline se puede clonar sector a sector o
+  recrear si alguien obtiene el Builder y la clave. Para control comercial
+  fuerte harán falta créditos online/activación, previstos en la API.
+- La caducidad usa la fecha del equipo; WinPE detecta retrocesos grandes
+  respecto a la emisión y al último uso, pero no sustituye a un servidor.
+
+SI ALGO FALLA
+Pasa a Muse el texto del Registro de actividad del Builder o una foto de la
+pantalla WinPE con código, paso y registro. Indica modelo del equipo, si
+arrancó por UEFI y en qué fase se detuvo.
+
+BACKUP OPCIONAL DE PERFIL Y DATOS (v5)
+- Antes de borrar, WinPE puede salvar el perfil elegido: Escritorio, Documentos,
+  Descargas, Imagenes, Videos, favoritos/marcadores, firmas de Outlook,
+  impresoras y ajustes seguros, con estimacion de tamano y espacio destino.
+- Destino: particion de datos del USB, disco externo o carpeta de red (Pro).
+  Cifrado con contrasena opcional (Pro): la contrasena se pide en WinPE y no
+  se guarda en el perfil. Manifiesto con hashes y verificacion tras copiar.
+- Free: backup basico de carpetas principales al USB. Pro: completo.
+- Si el backup falla o no cabe, no se borra el disco sin confirmacion explicita.
+- No incluye contrasenas guardadas, certificados ni archivos solo en la nube
+  de OneDrive. Si el disco esta cifrado con BitLocker/EFS y no se puede leer,
+  WinPE avisa antes de borrar. Restauracion al perfil nuevo tras instalar,
+  conservando copia de respaldo.

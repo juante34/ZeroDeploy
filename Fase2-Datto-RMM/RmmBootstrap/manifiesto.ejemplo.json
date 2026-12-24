@@ -1,0 +1,7 @@
+{
+  "algorithm": "ES256",
+  "keyId": "prototype",
+  "payload": "eyJwcm9maWxlSWQiOiJwcmZfZWplbXBsbyIsImVuZ2luZVZlcnNpb24iOiIxLjAuMCIsImV4cGlyZXNBdFV0YyI6IjIwMjYtMDEtMDFUMDE6MDA6MDBaIiwiYXJ0aWZhY3RzIjpbXX0=",
+  "signature": "RklSTUEtSU5WQUxJREFBLVNPTU8tUkVGRVJFTkNJQS1ERUxGRk9STUFUTw==",
+  "nota": "Firma invalida a proposito. Solo referencia del formato; el bootstrap debe rechazarlo."
+}

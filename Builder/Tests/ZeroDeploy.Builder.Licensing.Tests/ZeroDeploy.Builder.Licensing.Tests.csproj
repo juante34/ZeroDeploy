@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests de la capa de licencias sin paquetes externos: enlaza las
+       fuentes puras de Licensing/ (sin WPF ni registro) y las ejercita
+       con claves ECDSA P-256 generadas en el propio test.
+       Ejecutar: dotnet run -c Release (desde esta carpeta). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ZeroDeploy.Builder.Licensing.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Licensing\Entitlement.cs" Link="Entitlement.cs" />
+    <Compile Include="..\..\Licensing\DeviceIdHash.cs" Link="DeviceIdHash.cs" />
+    <Compile Include="..\..\Licensing\LabMode.cs" Link="LabMode.cs" />
+    <Compile Include="..\..\Licensing\LicenseApiClient.cs" Link="LicenseApiClient.cs" />
+  </ItemGroup>
+
+</Project>

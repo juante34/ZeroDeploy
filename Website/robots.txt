@@ -1,0 +1,3 @@
+User-agent: *
+Disallow: /
+# Borrador: cambiar a Allow solo cuando Teo apruebe la publicación y se retire noindex.
