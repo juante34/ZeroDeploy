@@ -1,0 +1,104 @@
+name: Lab VM ZeroDeploy
+
+# Solo manual. Nunca en push/PR: el runner vive en la VM de Teo.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Modo de laboratorio"
+        required: true
+        default: "safe"
+        type: choice
+        options:
+          - safe
+          - usb-destructive
+      usb_serial:
+        description: "Serie exacta del pendrive de laboratorio (solo usb-destructive)"
+        required: false
+        type: string
+      confirm:
+        description: "Escribe BORRAR-USB-LAB solo para usb-destructive"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zerodeploy-lab-vm
+  cancel-in-progress: false
+
+jobs:
+  safe:
+    name: Seguro (sin tocar discos)
+    if: ${{ inputs.mode == 'safe' }}
+    runs-on: [self-hosted, Windows, X64, zerodeploy-lab]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+      - name: Inventario y prerrequisitos
+        shell: pwsh
+        run: ./Lab/Test-LabPrerequisites.ps1 -LogDir artifacts/lab-logs
+      - name: Compilar Builder/UI/motor
+        shell: pwsh
+        run: |
+          dotnet build Builder/ZeroDeploy.Builder.csproj -c Release -p:ZeroDeployDisableLab=true
+          dotnet build ZeroDeploy.UI.csproj -c Release
+          dotnet build Engine/ZeroDeploy.Engine.Core/ZeroDeploy.Engine.Core.csproj -c Release
+      - name: Tests estaticos
+        shell: pwsh
+        run: |
+          python Tests/Test-UsbKitStatic.py
+          python Tests/Test-AuditV51Static.py
+          python Tests/Test-AdkPrerequisitesStatic.py
+          python Tests/Test-BuilderStartupRegression.py
+          python Tests/Test-EsdDownload526.py
+      - name: Detectar ADK/WinPE (solo lectura)
+        shell: pwsh
+        run: ./Lab/Test-AdkWinPe.ps1 -LogDir artifacts/lab-logs
+      - name: ESD HEAD/Range (sin descargar la imagen)
+        shell: pwsh
+        run: ./Lab/Test-EsdProbe.ps1 -LogDir artifacts/lab-logs
+      - name: WinPE dry-run (valida entradas, no construye ni formatea)
+        shell: pwsh
+        run: ./Lab/Test-WinPeDryRun.ps1 -LogDir artifacts/lab-logs
+      - name: Subir logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-safe-logs-${{ github.run_id }}
+          path: artifacts/lab-logs
+          if-no-files-found: warn
+          retention-days: 14
+
+  usb-destructive:
+    name: USB destructivo (manual, serie + confirmacion)
+    if: ${{ inputs.mode == 'usb-destructive' }}
+    runs-on: [self-hosted, Windows, X64, zerodeploy-lab]
+    timeout-minutes: 120
+    environment: zerodeploy-lab-usb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+      - name: Validar confirmacion y serie antes de tocar nada
+        shell: pwsh
+        env:
+          USB_SERIAL: ${{ inputs.usb_serial }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: ./Lab/Assert-LabUsbTarget.ps1 -ExpectedSerial $env:USB_SERIAL -Confirm $env:CONFIRM -LogDir artifacts/lab-logs
+      - name: Crear USB de laboratorio
+        shell: pwsh
+        env:
+          USB_SERIAL: ${{ inputs.usb_serial }}
+        run: ./Lab/Invoke-LabUsbCreate.ps1 -ExpectedSerial $env:USB_SERIAL -LogDir artifacts/lab-logs
+      - name: Subir logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-usb-logs-${{ github.run_id }}
+          path: artifacts/lab-logs
+          if-no-files-found: warn
+          retention-days: 30
