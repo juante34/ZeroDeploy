@@ -1,0 +1,47 @@
+ZeroDeploy - Portatil real de laboratorio
+=========================================
+
+Mejor que VM para USB, WinPE, drivers, BIOS/UEFI y arranque real.
+Solo si es borrable y no tiene datos personales ni de empresa.
+
+ANTES
+- Portatil enchufado a corriente y a red domestica (no red de empresa).
+- Windows actualizado y sesion con cuenta administradora separada.
+- Pendrive borrable de laboratorio conectado, 32 GB recomendado.
+  Anota su serie: sin serie confirmada no hay prueba destructiva.
+- Nada de OneDrive personal, correo, documentos ni credenciales de empresa.
+
+USO
+1. Descomprime el ZIP en el portatil, por ejemplo C:\ZeroDeployLabKit
+2. Doble clic en PREPARAR-PORTATIL-LAB.cmd y acepta UAC.
+3. Escribe BORRABLE cuando lo pida.
+4. Crea contrasenas de labadmin/lab si las pide. No se guardan en archivos
+   y no debes pasarlas por chat.
+5. Espera a winget + ADK/WinPE. Puede tardar.
+6. Git abrira el navegador para login GitHub y clonara en C:\Lab\ZeroDeploy.
+7. Al final se abre GitHub para registrar el runner self-hosted.
+   Ejecuta en C:\Lab\runner los comandos temporales que GitHub muestre y
+   anade la etiqueta zerodeploy-lab. El token no se guarda.
+8. Di a Muse: runner listo + modelo/serie del portatil + serie del pendrive.
+
+QUE HACE
+- Inventario local en C:\Lab\inventario-lab-*.json (modelo, serie, discos,
+  red, TPM, Secure Boot, BitLocker, pendrives con serie).
+- Punto de restauracion. Ojo: no es imagen de sistema. Antes de formatear
+  en despliegues, imagen completa a disco externo o asumir reinstalar.
+- Energia con corriente sin suspension/hibernacion.
+- Usuario lab limitado para dia a dia/OpenCode; administrador solo UAC.
+- Git, .NET 8 SDK, PowerShell 7, Python, Node, OpenCode, ADK + WinPE.
+- Logs en C:\Lab\logs.
+
+QUE NO HACE
+- No formatea discos ni pendrives.
+- No crea USB ni despliega Windows.
+- No guarda contrasenas ni tokens.
+- No une a dominio ni toca red de empresa.
+
+DESPUES
+- Trabaja con usuario lab. OpenCode solo en C:\Lab\ZeroDeploy.
+- Pruebas seguras primero: compilar, ADK, sonda ESD, WinPE en seco.
+- USB/despliegue destructivo solo con OK expreso y serie verificada.
+- 2-Inventario-Lab.ps1 sirve para refrescar inventario sin administrador.
