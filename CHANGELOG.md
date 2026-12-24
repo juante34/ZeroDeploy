@@ -1,6 +1,22 @@
-# Changelog
+﻿# Changelog
 
 Formato Keep a Changelog + SemVer.
+
+## [5.2.6] - 2026-12-24
+
+### Fixed
+- Descarga ESD: la 5.2.5 forzaba HTTPS sobre dl.delivery.mp.microsoft.com,
+  pero ese CDN de Microsoft solo sirve la ESD por HTTP (HTTPS devuelve
+  respuesta vacia, verificado en vivo con HEAD/Range; HTTP da 200/206 con
+  Accept-Ranges). Ahora se replica el comportamiento probado de OSDCloud
+  Save-WebFile y del ZeroDeploy original (WebClient sobre la URL http):
+  curl.exe --location sobre la URL original, HEAD previo, reanudacion
+  --continue-at - con reintentos, fallback propio con Range si hay proxy
+  o no hay curl, y verificacion SHA256 del catalogo (antes solo SHA1;
+  el catalogo actual publica Sha256) mas tamano exacto. Log con host,
+  esquema, HTTP, codigo curl, TLS y excepcion interna; retirado el
+  mensaje generico de proxy/firewall. Test Tests/Test-EsdDownload526.py
+  con mock de catalogo/redirecciones y prueba viva HEAD/Range opcional.
 
 ## [5.2.5] - 2026-12-24
 

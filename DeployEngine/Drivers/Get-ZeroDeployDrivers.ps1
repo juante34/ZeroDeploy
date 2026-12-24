@@ -216,7 +216,7 @@ function Invoke-DriverDownload {
     for ($redirect = 0; $redirect -le 5 -and -not $downloaded; $redirect++) {
         $request = [System.Net.HttpWebRequest]::Create($uri)
         $request.AllowAutoRedirect = $false
-        $request.UserAgent = "ZeroDeploy-Drivers/5.2.5"
+        $request.UserAgent = "ZeroDeploy-Drivers/5.2.6"
         $request.Timeout = 120000
         $request.ReadWriteTimeout = 120000
         $existing = 0L

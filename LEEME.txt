@@ -1,4 +1,4 @@
-﻿ZeroDeploy Builder 5.2.5
+﻿ZeroDeploy Builder 5.2.6
 ========================
 
 ZeroDeploy crea USB de despliegue de Windows para talleres, tecnicos y
@@ -41,7 +41,7 @@ DETALLES Y SOPORTE
 
 SI EL ADK/WINPE YA ESTABA INSTALADO
 -----------------------------------
-No desinstales nada. La 5.2.5 detecta el ADK y el complemento WinPE
+No desinstales nada. La 5.2.6 detecta el ADK y el complemento WinPE
 aunque esten en una ruta personalizada o en carpetas distintas, y los
 usa tal cual. Si falta un componente, "Instalar desde Microsoft" lo
 instala o repara en la raiz detectada y verifica los archivos reales
@@ -50,9 +50,14 @@ prerrequisitos estan completos.
 
 SI LA CREACION DEL USB SE DETUVO DESCARGANDO WINDOWS
 -----------------------------------------------------
-No desinstales nada y no formatees el pendrive a mano. La 5.2.5 acepta
-el catalogo oficial de Microsoft (dl.delivery.mp.microsoft.com) subiendo
-la descarga a HTTPS y reanuda el archivo parcial si ya habia empezado.
+No desinstales nada y no formatees el pendrive a mano. La 5.2.6 descarga
+la ESD como OSDCloud: curl.exe sobre la URL http de
+dl.delivery.mp.microsoft.com (ese CDN no sirve la ESD por HTTPS; forzar
+HTTPS era el fallo de la 5.2.5), reanudando el parcial con Range y
+verificando el SHA256 del catalogo antes de usarla.
 Vuelve a pulsar "Crear USB listo para desplegar" con el mismo pendrive:
 la preparacion continua donde se quedo y el pendrive no se toca hasta
 que la imagen esta descargada y verificada.
+
+Si la descarga falla, envia a soporte las lineas [3/3], HEAD, curl.exe
+y el error final del Registro de actividad (host, HTTP y excepcion).

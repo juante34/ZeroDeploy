@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -11,10 +11,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\Assets\zerodeploy.ico</ApplicationIcon>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <Version>5.2.5</Version>
-    <AssemblyVersion>5.2.5.0</AssemblyVersion>
-    <FileVersion>5.2.5.0</FileVersion>
-    <InformationalVersion>5.2.5</InformationalVersion>
+    <Version>5.2.6</Version>
+    <AssemblyVersion>5.2.6.0</AssemblyVersion>
+    <FileVersion>5.2.6.0</FileVersion>
+    <InformationalVersion>5.2.6</InformationalVersion>
     <Product>ZeroDeploy Builder</Product>
     <Company>ZeroDeploy</Company>
     <AssemblyTitle>ZeroDeploy Builder</AssemblyTitle>

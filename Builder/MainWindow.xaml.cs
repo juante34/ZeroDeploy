@@ -2181,8 +2181,9 @@ public partial class MainWindow : Window
         {
             throw new InvalidOperationException(
                 "No se pudo descargar la imagen de Windows desde Microsoft.\n\n" +
-                "Comprueba la conexión a Internet, el proxy/firewall y que haya espacio libre suficiente, " +
-                "y vuelve a pulsar «Crear USB listo para desplegar»: reanudará la preparación sin tocar el pendrive.\n\n" +
+                "El Registro de actividad muestra el detalle real (host, HTTP, curl y excepción). " +
+                "Vuelve a pulsar «Crear USB listo para desplegar»: reanudará la descarga parcial sin tocar el pendrive. " +
+                "Si se repite, envía a soporte las líneas [3/3], HEAD, curl.exe y el error final del registro.\n\n" +
                 "El pendrive no se ha tocado.");
         }
 
