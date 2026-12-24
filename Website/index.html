@@ -360,7 +360,8 @@
             <ul class="check-list">
               <li>El perfil del USB va firmado; WinPE rechaza perfiles modificados, caducados o sin usos.</li>
               <li>El uso se reserva al confirmar el borrado, antes de limpiar el disco.</li>
-              <li>Limitación honesta: un USB offline se puede clonar sector a sector; el control comercial fuerte requerirá activación online (roadmap).</li>
+              <li>Pro comercial está diseñado con entitlement firmado ligado al pendrive y reserva online o tokens offline de corta caducidad, pero el servicio de licencias aún no está activo: no lo prometemos como disponible hoy.</li>
+              <li>Limitación honesta: un USB offline se puede clonar sector a sector; los tokens preemitidos caducan en 72 h y se reconcilian online, pero no son un control absoluto.</li>
             </ul>
           </article>
 
@@ -525,11 +526,14 @@
           <details>
             <summary>¿Necesito internet o una cuenta en la nube para desplegar?</summary>
             <p>
-              El despliegue USB está pensado para funcionar en el taller sin
-              depender de un servicio nuestro. Algunas aplicaciones winget sí
-              pueden necesitar red en el equipo destino, según las que elijas.
-              La activación online y el control fuerte de licencias son roadmap,
-              no un requisito de hoy.
+              Free funciona en el taller sin depender de un servicio nuestro.
+              Pro comercial está diseñado para pedir al crear el USB un
+              entitlement ligado a ese pendrive (72 h) y reservar cada
+              despliegue online, con tokens offline preemitidos para
+              proveedor/usuario y una gracia limitada en taller; pero el
+              servicio de licencias todavía no está desplegado ni activo,
+              así que hoy no se vende ni se promete esa activación. Algunas
+              aplicaciones winget sí pueden necesitar red en el destino.
             </p>
           </details>
           <details>
@@ -537,9 +541,11 @@
             <p>
               En Pro, sí: tipo de USB proveedor o usuario final, con aplicaciones
               fijas y límite obligatorio de instalaciones y/o fecha de caducidad,
-              en un perfil firmado que WinPE verifica. Limitación honesta: un
-              USB offline puede clonarse sector a sector; frena el uso casual y
-              la edición del perfil, no es un control absoluto.
+              en un perfil firmado que WinPE verifica, con tokens offline de
+              máximo 72 h cuando el servicio de licencias esté activo (aún no
+              lo está). Limitación honesta: un USB offline puede clonarse
+              sector a sector antes de usar un token; frena el uso casual y la
+              edición del perfil, no es un control absoluto.
             </p>
           </details>
           <details>

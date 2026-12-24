@@ -38,6 +38,10 @@ public partial class MainWindow : Window
     // Backup: evita que los eventos de los controles pisen el resumen
     // mientras se cargan desde configuración/perfil.
     private bool _loadingBackupControls;
+    // False hasta terminar InitializeComponent: los Checked/TextChanged
+    // declarados en XAML se disparan mientras se crea el árbol visual y
+    // todavía no existen los controles posteriores (causa del fallo v5.2.1).
+    private bool _uiReady;
 
     // Caché breve de la detección ADK/WinPE (registro + rutas conocidas).
     private AdkPrerequisiteStatus? _adkStatusCache;
@@ -48,9 +52,9 @@ public partial class MainWindow : Window
     // a este equipo (Licensing/). Ni apps.json ni un perfil conceden Pro.
     // LAB es el laboratorio interno (lab-mode.json junto al exe o
     // ZERODEPLOY_LAB=1): marca visual permanente y USB/perfiles LAB.
-    private readonly bool _isLab = LabMode.IsEnabled();
-    private readonly EntitlementVerifier _entitlementVerifier = new();
-    private readonly LicenseApiClient _licenseApi = new();
+    private readonly bool _isLab = SafeLabMode();
+    private readonly EntitlementVerifier _entitlementVerifier = SafeVerifier();
+    private readonly LicenseApiClient _licenseApi = SafeLicenseApi();
     private EntitlementClaims? _entitlement;          // válido y vigente
     private EntitlementClaims? _expiredEntitlement;   // firmado pero caducado
     private string? _entitlementToken;                // memoria + DPAPI, nunca USB/perfil
@@ -94,19 +98,27 @@ public partial class MainWindow : Window
         ("firefox", "Mozilla Firefox", "Navegador web de Mozilla", "Mozilla.Firefox", 60),
     };
 
+    private static bool SafeLabMode() { try { return LabMode.IsEnabled(); } catch { return false; } }
+    private static EntitlementVerifier SafeVerifier() { try { return new EntitlementVerifier(); } catch { return new EntitlementVerifier(new Dictionary<string,string>()); } }
+    private static LicenseApiClient SafeLicenseApi() { try { return new LicenseApiClient(); } catch { return new LicenseApiClient(LicenseApiClient.PlaceholderApiBase); } }
+
     public MainWindow()
     {
         InitializeComponent();
+        _uiReady = true;
         AppsListBox.ItemsSource = _apps;
         UsbComboBox.ItemsSource = _usbDrives;
         ProfilesListBox.ItemsSource = _profiles;
 
         _rootDir = DetectRootDirectory();
         RootPathLabel.Text = _rootDir;
+        StartupLog.Write($"MainWindow root: {_rootDir}");
 
-        LoadStoredEntitlement();
-        LoadConfig();
-        ApplyLaunchMode();
+        // Ningún fallo de configuración, perfil, licencia, ADK o USB debe
+        // impedir que la ventana abra: se registra y se sigue en Free.
+        SafeStartupStep("licencia guardada", LoadStoredEntitlement);
+        SafeStartupStep("configuración", LoadConfig);
+        SafeStartupStep("modo de arranque", ApplyLaunchMode);
         if (_isLab)
         {
             LabBanner.Visibility = Visibility.Visible;
@@ -114,15 +126,34 @@ public partial class MainWindow : Window
             Log("MODO LAB: laboratorio interno activo (lab-mode.json o ZERODEPLOY_LAB=1). " +
                 "No es una licencia comercial; perfiles y USB saldrán marcados LAB.");
         }
-        ApplyPlanUi();
+        SafeStartupStep("plan", ApplyPlanUi);
         _ = AutoRefreshEntitlementAsync();
-        RefreshProfiles();
-        RestoreLastSession();
-        ShowTab(0);
-        RefreshEngineStatus();
-        RefreshUsbDrives();
-        StartAutosave();
+        SafeStartupStep("perfiles", () => RefreshProfiles());
+        SafeStartupStep("última sesión", RestoreLastSession);
+        SafeStartupStep("pestaña inicial", () => ShowTab(0));
+        SafeStartupStep("prerrequisitos", RefreshEngineStatus);
+        SafeStartupStep("pendrives USB", () => RefreshUsbDrives());
+        SafeStartupStep("autoguardado", StartAutosave);
+        Loaded += (_, _) =>
+        {
+            // Estado visual completo solo con el árbol ya creado.
+            SafeStartupStep("estado backup", ApplyBackupPlanState);
+            SafeStartupStep("resumen USB", UpdateUsbProfileSummary);
+            SafeStartupStep("resumen backup", UpdateBackupSummary);
+        };
         Closing += (_, _) => AutosaveLastSession(force: true);
+        StartupLog.Write("MainWindow ready.");
+    }
+
+    private void SafeStartupStep(string name, Action action)
+    {
+        try { action(); }
+        catch (Exception ex)
+        {
+            StartupLog.Write($"Startup step failed [{name}]: {ex}");
+            try { Log($"AVISO al abrir ({name}): {ex.Message}. Log: {StartupLog.LogPath}"); }
+            catch { }
+        }
     }
 
     private void ApplyLaunchMode()
@@ -295,6 +326,7 @@ public partial class MainWindow : Window
 
     private void TxtAccentColor_TextChanged(object sender, TextChangedEventArgs e)
     {
+        if (!_uiReady || AccentSwatch == null) return;
         try
         {
             AccentSwatch.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(TxtAccentColor.Text));
@@ -320,6 +352,7 @@ public partial class MainWindow : Window
 
     private void AppsListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!_uiReady) return;
         if (AppsListBox.SelectedItem is not AppItem app) return;
         TxtAppName.Text = app.Name;
         TxtAppDesc.Text = app.Description;
@@ -690,7 +723,10 @@ public partial class MainWindow : Window
         {
             try
             {
-                SidebarLogo.Source = new BitmapImage(new Uri(logoFull, UriKind.Absolute));
+                var bmp = new BitmapImage();
+                bmp.BeginInit(); bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.UriSource = new Uri(logoFull, UriKind.Absolute); bmp.EndInit(); bmp.Freeze();
+                SidebarLogo.Source = bmp;
                 SidebarLogo.Visibility = Visibility.Visible;
             }
             catch { }
@@ -945,8 +981,8 @@ public partial class MainWindow : Window
     private bool NeedsWinPeBuild() => !FileReady(BootWimPath) || !FileReady(BootSdiPath) || IsWinPeStale();
 
     private string SelectedUsbMode =>
-        UsbModeSupplier.IsChecked == true ? "supplier" :
-        UsbModeEndUser.IsChecked == true ? "enduser" : "workshop";
+        UsbModeSupplier?.IsChecked == true ? "supplier" :
+        UsbModeEndUser?.IsChecked == true ? "enduser" : "workshop";
 
     private static string UsbModeLabel(string mode) => mode switch
     {
@@ -981,6 +1017,7 @@ public partial class MainWindow : Window
 
     private void UsbMode_Changed(object sender, RoutedEventArgs e)
     {
+        if (!_uiReady) return;
         var mode = SelectedUsbMode;
         var modeFeature = mode == "supplier" ? ZeroDeployPlan.UsbSupplierFeature
             : mode == "enduser" ? ZeroDeployPlan.UsbEndUserFeature : null;
@@ -1002,12 +1039,13 @@ public partial class MainWindow : Window
 
     private void UsbLimits_Changed(object sender, RoutedEventArgs e)
     {
+        if (!_uiReady || TxtUsbMaxInstallations == null || DateUsbExpiry == null) return;
         TxtUsbMaxInstallations.IsEnabled = ChkUsbMaxInstallations.IsChecked == true;
         DateUsbExpiry.IsEnabled = ChkUsbExpiry.IsChecked == true;
         UpdateUsbProfileSummary();
     }
 
-    private void UsbLimits_Changed(object sender, SelectionChangedEventArgs e) => UpdateUsbProfileSummary();
+    private void UsbLimits_Changed(object sender, SelectionChangedEventArgs e) { if (_uiReady) UpdateUsbProfileSummary(); }
 
     private (string Mode, int? MaxInstallations, DateTime? ExpiresOn) ReadUsbProfileControls(bool validate)
     {
@@ -1079,7 +1117,7 @@ public partial class MainWindow : Window
 
     private void UpdateUsbProfileSummary()
     {
-        if (UsbProfileSummaryText == null) return;
+        if (!_uiReady || UsbProfileSummaryText == null) return;
         try
         {
             var (mode, max, expiry) = ReadUsbProfileControls(validate: false);
@@ -1218,14 +1256,14 @@ public partial class MainWindow : Window
 
     private void Backup_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loadingBackupControls) return;
+        if (!_uiReady || _loadingBackupControls) return;
         ApplyBackupPlanState();
         UpdateUsbProfileSummary();
     }
 
     private void BackupUnc_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_loadingBackupControls) return;
+        if (!_uiReady || _loadingBackupControls) return;
         UpdateBackupSummary();
         UpdateUsbProfileSummary();
     }
@@ -1233,7 +1271,15 @@ public partial class MainWindow : Window
     /// <summary>Gating visible del paso 3: en Free, lo Pro queda deshabilitado pero conservado.</summary>
     private void ApplyBackupPlanState()
     {
-        if (ChkBackupEnabled == null) return;
+        if (!_uiReady || ChkBackupEnabled == null || BackupProNote == null ||
+            ChkBackupDesktop == null || ChkBackupDocuments == null ||
+            ChkBackupDownloads == null || ChkBackupPictures == null ||
+            ChkBackupVideos == null || ChkBackupBookmarks == null ||
+            ChkBackupOutlookSignatures == null || ChkBackupPrinters == null ||
+            ChkBackupSafeSettings == null || BackupDestUsb == null ||
+            BackupDestExternal == null || BackupDestNetwork == null ||
+            TxtBackupUncPath == null || ChkBackupEncrypt == null ||
+            ChkBackupRestore == null) return;
         var pro = HasBackupPro;
         var enabled = ChkBackupEnabled.IsChecked == true;
 
@@ -1329,7 +1375,7 @@ public partial class MainWindow : Window
 
     private void UpdateBackupSummary()
     {
-        if (BackupSummaryText == null) return;
+        if (!_uiReady || BackupSummaryText == null || BackupValidationText == null) return;
         BackupSummaryText.Text = BackupSummaryLine(detailed: true);
         var errors = ReadBackupControls().Validate(HasBackupPro);
         BackupValidationText.Text = string.Join("\n", errors);
@@ -1881,11 +1927,10 @@ public partial class MainWindow : Window
                 ? $"Instalado{(string.IsNullOrWhiteSpace(adk.WinPeVersion) ? "" : $" · versión {adk.WinPeVersion}")}" +
                   (adk.VersionsDiffer ? " · Ojo: la versión difiere de la del ADK; Microsoft recomienda la misma versión para ambos." : "")
                 : "No detectado. Se instala después del ADK, en la misma versión.");
-        if (adk.AdkInstalled && adk.WinPeAddonInstalled && !adk.UsableByKitScripts)
+        if (adk.WinPeAddonInstalled && !string.IsNullOrWhiteSpace(adk.WinPeRoot))
         {
-            SetStatusRow(WinPeAddonStatusDot, WinPeAddonStatusText, false, true,
-                "Detectado fuera de la ruta por defecto de Microsoft. Los scripts del kit buscan los archivos de arranque en " +
-                "«C:\\Program Files (x86)\\Windows Kits\\10\\…»; reinstala en la ruta por defecto con «Instalar desde Microsoft».");
+            // Ruta personalizada válida: se usa tal cual, sin reinstalar.
+            WinPeAddonStatusText.Text += $" · {adk.WinPeRoot}";
         }
 
         var imageOk = FileReady(WindowsEsdPath);
@@ -2035,6 +2080,7 @@ public partial class MainWindow : Window
     private void LogAdkMissing(AdkPrerequisiteStatus status)
     {
         Log("ERROR: Falta Windows ADK y/o el complemento WinPE. No se ha tocado el pendrive.");
+        foreach (var root in status.SearchedRoots) Log($"  Raíz ADK evaluada: {root}");
         foreach (var file in status.MissingFiles) Log($"  No encontrado: {file}");
     }
 
@@ -2160,6 +2206,9 @@ public partial class MainWindow : Window
         var winPeRootArg = string.IsNullOrWhiteSpace(adk.WinPeRoot)
             ? string.Empty
             : $" -AdkWinPeRoot \"{adk.WinPeRoot}\"";
+        var dismArg = string.IsNullOrWhiteSpace(adk.DismPath)
+            ? string.Empty
+            : $" -DismPath \"{adk.DismPath}\"";
         // Config pública de licencias fijada en boot.wim (sin secretos):
         // claves públicas JWK si existen junto al kit y endpoint real si
         // está configurado. Sin ellos, Pro comercial falla cerrado.
@@ -2171,7 +2220,7 @@ public partial class MainWindow : Window
             : $" -LicensingApiBaseUrl \"{_licenseApi.ApiBaseUrl}\"";
         var exitCode = await RunPowerShellScriptInternalAsync(
             Path.Combine(_rootDir, "DeployEngine", "Build-WinPE.ps1"),
-            $"-OutputBootDir \"{Path.Combine(PackDir, "boot")}\" -UsbPublicKeyPath \"{UsbPublicKeyPath}\"{winPeRootArg}{keysArg}{apiArg} -LicensingIssuer \"zerodeploy-cloudapi\"");
+            $"-OutputBootDir \"{Path.Combine(PackDir, "boot")}\" -UsbPublicKeyPath \"{UsbPublicKeyPath}\"{winPeRootArg}{dismArg}{keysArg}{apiArg} -LicensingIssuer \"zerodeploy-cloudapi\"");
 
         if (exitCode != 0 || !FileReady(BootWimPath) || !FileReady(BootSdiPath))
         {
@@ -2388,9 +2437,13 @@ public partial class MainWindow : Window
 
             SetWorkflowStep(5, 6, $"Borrando y creando el USB en {verifiedUsb.DisplayText}...");
             usbCreationStarted = true;
+            var adkForUsb = DetectAdkPrerequisites(forceRefresh: true);
+            var mediaArg = string.IsNullOrWhiteSpace(adkForUsb.MediaRoot)
+                ? string.Empty
+                : $" -AdkMediaRoot \"{adkForUsb.MediaRoot}\"";
             var exitCode = await RunPowerShellScriptInternalAsync(
                 Path.Combine(_rootDir, "DeployEngine", "Create-ZeroDeployUSB.ps1"),
-                $"-PackPath \"{PackDir}\" -UsbDiskNumber {verifiedUsb.DiskNumber} " +
+                $"-PackPath \"{PackDir}\"{mediaArg} -UsbDiskNumber {verifiedUsb.DiskNumber} " +
                 $"-ExpectedDiskSerial \"{verifiedUsb.SerialNumber.Replace("\"", "")}\" " +
                 $"-ExpectedDiskSizeBytes {(long)(verifiedUsb.SizeGB * 1024 * 1024 * 1024)} -Force");
             if (exitCode != 0)
@@ -2704,8 +2757,7 @@ public partial class MainWindow : Window
         UpdateSelectedProfileDetail();
     }
 
-    private void ProfilesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        UpdateSelectedProfileDetail();
+    private void ProfilesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (_uiReady) UpdateSelectedProfileDetail(); }
 
     private void UpdateSelectedProfileDetail()
     {
@@ -3058,72 +3110,78 @@ public partial class MainWindow : Window
     private const string AdkSetupUrl = "https://go.microsoft.com/fwlink/?linkid=2289980";
     private const string AdkWinPeSetupUrl = "https://go.microsoft.com/fwlink/?linkid=2289981";
     private const string AdkGuideUrl = "https://learn.microsoft.com/en-us/windows-hardware/get-started/adk-install";
-    private const string DefaultAdkRoot = @"C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit";
-    private const string DefaultWinPeRoot = DefaultAdkRoot + @"\Windows Preinstallation Environment\amd64";
-
     private AdkPrerequisiteStatus DetectAdkPrerequisites(bool forceRefresh = false)
     {
         if (!forceRefresh && _adkStatusCache != null &&
             DateTime.UtcNow - _adkStatusCacheAtUtc < TimeSpan.FromSeconds(15))
             return _adkStatusCache;
 
-        var status = new AdkPrerequisiteStatus();
-        var candidateRoots = new List<string>();
+        var candidates = new List<AdkPrerequisites.Candidate>();
+        var priority = 0;
+        void AddCandidate(string? path, string source)
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+                candidates.Add(new AdkPrerequisites.Candidate(path, source, priority++));
+        }
+
+        // 1) Registro Windows Kits (KitsRoot10), vistas 32 y 64 bits.
         foreach (var view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
         {
             try
             {
                 using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
                 using var kitsKey = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows Kits\Installed Roots");
-                if (kitsKey?.GetValue("KitsRoot10") is string kitsRoot && !string.IsNullOrWhiteSpace(kitsRoot))
-                    candidateRoots.Add(Path.Combine(kitsRoot.Trim(), "Assessment and Deployment Kit"));
+                AddCandidate(kitsKey?.GetValue("KitsRoot10") as string, $"registro KitsRoot10 ({view})");
             }
-            catch { /* registro no accesible: se usan las rutas conocidas */ }
+            catch { /* registro no accesible: quedan entorno y rutas conocidas */ }
         }
-        candidateRoots.Add(DefaultAdkRoot);
-        candidateRoots.Add(@"C:\Program Files\Windows Kits\10\Assessment and Deployment Kit");
 
-        string DismPath(string adkRoot) =>
-            Path.Combine(adkRoot, "Deployment Tools", "amd64", "DISM", "dism.exe");
-        string WinPeRootOf(string adkRoot) =>
-            Path.Combine(adkRoot, "Windows Preinstallation Environment", "amd64");
-
-        var chosenRoot = candidateRoots.Distinct(StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault(r => FileReady(DismPath(r)) ||
-                                 FileReady(Path.Combine(WinPeRootOf(r), "en-us", "winpe.wim")))
-            ?? DefaultAdkRoot;
-        status.AdkRoot = chosenRoot;
-        status.WinPeRoot = WinPeRootOf(chosenRoot);
-
-        var (uninstallAdkVersion, uninstallWinPeVersion) = ReadAdkUninstallVersions();
-        status.AdkInstalled = FileReady(DismPath(chosenRoot)) || uninstallAdkVersion != null;
-        status.WinPeAddonInstalled =
-            FileReady(Path.Combine(status.WinPeRoot, "en-us", "winpe.wim")) &&
-            FileReady(Path.Combine(status.WinPeRoot, "Media", "EFI", "Boot", "bootx64.efi"));
-        status.AdkVersion = uninstallAdkVersion ?? FileVersionOf(DismPath(chosenRoot));
-        status.WinPeVersion = uninstallWinPeVersion ??
-            FileVersionOf(Path.Combine(status.WinPeRoot, "Media", "EFI", "Boot", "bootx64.efi"));
-
-        // Los scripts del kit buscan los archivos de arranque UEFI en la
-        // ruta por defecto de Microsoft: esa es la condición usable real.
-        var defaultExpected = new[]
+        // 2) Variables del Deployment and Imaging Tools Environment y
+        //    override explícito de ZeroDeploy.
+        foreach (var env in new[]
+                 {
+                     "ZERODEPLOY_ADK_ROOT", "WinPERoot", "DandIRoot", "DISMRoot",
+                     "WindowsKitsRoot", "KitsRoot10",
+                 })
         {
-            Path.Combine(DefaultAdkRoot, "Deployment Tools", "amd64", "DISM", "dism.exe"),
-            Path.Combine(DefaultWinPeRoot, "en-us", "winpe.wim"),
-            Path.Combine(DefaultWinPeRoot, "Media", "EFI", "Boot", "bootx64.efi"),
-            Path.Combine(DefaultWinPeRoot, "Media", "EFI", "Microsoft", "Boot", "bootmgfw.efi"),
-            Path.Combine(DefaultWinPeRoot, "Media", "EFI", "Microsoft", "Boot", "BCD"),
-            Path.Combine(DefaultWinPeRoot, "Media", "Boot", "boot.sdi")
-        };
-        status.MissingFiles = defaultExpected.Where(f => !FileReady(f)).ToList();
-        status.UsableByKitScripts = status.MissingFiles.Count == 0;
-        if (status.UsableByKitScripts)
-        {
-            status.AdkInstalled = true;
-            status.WinPeAddonInstalled = true;
-            status.AdkRoot = DefaultAdkRoot;
-            status.WinPeRoot = DefaultWinPeRoot;
+            AddCandidate(Environment.GetEnvironmentVariable(env), $"variable {env}");
         }
+
+        // 3) InstallLocation de desinstalación (ADK y complemento WinPE
+        //    pueden estar registrados en raíces distintas).
+        var uninstall = ReadAdkUninstallInfo();
+        foreach (var location in uninstall.InstallLocations)
+            AddCandidate(location, "registro de desinstalación");
+
+        // 4) Rutas conocidas según Program Files del equipo (no solo C:).
+        foreach (var env in new[] { "ProgramFiles(x86)", "ProgramFiles" })
+        {
+            var programFiles = Environment.GetEnvironmentVariable(env);
+            if (!string.IsNullOrWhiteSpace(programFiles))
+                AddCandidate(Path.Combine(programFiles, "Windows Kits", "10"), $"ruta conocida {env}");
+        }
+        AddCandidate(@"C:\Program Files (x86)\Windows Kits\10", "ruta conocida");
+        AddCandidate(@"C:\Program Files\Windows Kits\10", "ruta conocida");
+
+        var status = AdkPrerequisites.Evaluate(
+            candidates,
+            FileReady,
+            dir =>
+            {
+                try
+                {
+                    return Directory.Exists(dir)
+                        ? Directory.GetDirectories(dir)
+                        : Array.Empty<string>();
+                }
+                catch { return Array.Empty<string>(); }
+            });
+
+        status.AdkVersion = uninstall.AdkVersion ?? FileVersionOf(status.DismPath);
+        status.WinPeVersion = uninstall.WinPeVersion ??
+            FileVersionOf(status.WinPeRoot == null
+                ? null
+                : Path.Combine(status.WinPeRoot, "Media", "EFI", "Boot", "bootx64.efi"));
 
         _adkStatusCache = status;
         _adkStatusCacheAtUtc = DateTime.UtcNow;
@@ -3141,9 +3199,13 @@ public partial class MainWindow : Window
         catch { return null; }
     }
 
-    private static (string? AdkVersion, string? WinPeVersion) ReadAdkUninstallVersions()
+    private sealed record AdkUninstallInfo(
+        string? AdkVersion, string? WinPeVersion, List<string> InstallLocations);
+
+    private static AdkUninstallInfo ReadAdkUninstallInfo()
     {
         string? adk = null, winPe = null;
+        var locations = new List<string>();
         foreach (var view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
         {
             try
@@ -3155,18 +3217,24 @@ public partial class MainWindow : Window
                 {
                     using var sub = uninstall.OpenSubKey(subName);
                     if (sub?.GetValue("DisplayName") is not string displayName) continue;
-                    var version = sub.GetValue("DisplayVersion") as string;
-                    if (displayName.Contains("Windows PE", StringComparison.OrdinalIgnoreCase) &&
+                    var isWinPe = displayName.Contains("Windows PE", StringComparison.OrdinalIgnoreCase) &&
                         (displayName.Contains("Add-on", StringComparison.OrdinalIgnoreCase) ||
-                         displayName.Contains("Addon", StringComparison.OrdinalIgnoreCase)))
-                        winPe ??= version;
-                    else if (displayName.Contains("Assessment and Deployment Kit", StringComparison.OrdinalIgnoreCase))
-                        adk ??= version;
+                         displayName.Contains("Addon", StringComparison.OrdinalIgnoreCase) ||
+                         displayName.Contains("complemento", StringComparison.OrdinalIgnoreCase));
+                    var isAdk = displayName.Contains("Assessment and Deployment Kit", StringComparison.OrdinalIgnoreCase) ||
+                        displayName.Contains("Windows ADK", StringComparison.OrdinalIgnoreCase);
+                    if (!isWinPe && !isAdk) continue;
+                    var version = sub.GetValue("DisplayVersion") as string;
+                    if (isWinPe) winPe ??= version;
+                    else adk ??= version;
+                    if (sub.GetValue("InstallLocation") is string location &&
+                        !string.IsNullOrWhiteSpace(location))
+                        locations.Add(location.Trim());
                 }
             }
-            catch { /* sin acceso al registro: quedan las rutas conocidas */ }
+            catch { /* sin acceso al registro: quedan KitsRoot10 y rutas conocidas */ }
         }
-        return (adk, winPe);
+        return new AdkUninstallInfo(adk, winPe, locations);
     }
 
     private void OpenAdkGuide_Click(object sender, RoutedEventArgs e) =>
@@ -3200,7 +3268,7 @@ public partial class MainWindow : Window
         if (!status.AdkInstalled) missing.Add("Windows ADK (Deployment Tools)");
         if (!status.WinPeAddonInstalled) missing.Add("complemento Windows PE del ADK");
         if (missing.Count == 0)
-            missing.Add("los archivos del ADK en la ruta por defecto de Microsoft");
+            missing.Add("archivos completos del ADK/WinPE en la raíz detectada");
 
         if (!skipOffer)
         {
@@ -3227,7 +3295,20 @@ public partial class MainWindow : Window
         try
         {
             UsbWorkflowStatusText.Text = "Instalando prerrequisitos de Microsoft (ADK/WinPE)… Revisa el registro de actividad.";
-            await InstallAdkFromMicrosoftAsync(status);
+            await InstallAdkFromMicrosoftAsync(status, repair: false);
+            var afterInstall = await WaitForAdkReadyAsync();
+            if (!afterInstall.IsReady)
+            {
+                // Código 0 no basta: si faltan archivos se repara una vez
+                // reinstalando solo el componente incompleto en la raíz
+                // detectada, sin pedir desinstalar nada al usuario.
+                Log("La primera instalación no dejó archivos completos; reparando el componente que falta…");
+                LogAdkMissing(afterInstall);
+                await InstallAdkFromMicrosoftAsync(afterInstall, repair: true);
+                afterInstall = await WaitForAdkReadyAsync();
+            }
+            if (!afterInstall.IsReady)
+                LogAdkMissing(afterInstall);
         }
         catch (Exception ex)
         {
@@ -3237,7 +3318,7 @@ public partial class MainWindow : Window
                 $"No se pudieron instalar los prerrequisitos automáticamente.\n\n{ex.Message}\n\n" +
                 "El pendrive no se ha tocado y la creación del USB queda bloqueada hasta instalarlos.\n\n" +
                 "¿Abrir la guía oficial de Microsoft para instalar el ADK y el complemento WinPE manualmente? " +
-                "Instala ambos en la misma versión y en la ruta por defecto, vuelve al Builder y pulsa «Crear USB» otra vez.",
+                "Instala ambos en la misma versión (la ruta personalizada es válida), vuelve al Builder y pulsa «Crear USB» otra vez.",
                 "No se pudieron instalar los prerrequisitos",
                 MessageBoxButton.YesNo, MessageBoxImage.Error);
             if (guide == MessageBoxResult.Yes)
@@ -3259,7 +3340,7 @@ public partial class MainWindow : Window
         {
             LogAdkMissing(verified);
             var guide = MessageBox.Show(
-                "La instalación terminó pero el Builder sigue sin detectar el ADK/complemento WinPE en la ruta por defecto.\n\n" +
+                "La instalación terminó pero el Builder sigue sin detectar archivos completos del ADK/complemento WinPE.\n\n" +
                 "El pendrive no se ha tocado. Revisa el registro de actividad, reinicia el equipo si el instalador lo pidió y vuelve a intentarlo, " +
                 "o sigue la guía oficial de Microsoft.\n\n¿Abrir la guía oficial ahora?",
                 "Prerrequisitos no verificados",
@@ -3274,10 +3355,33 @@ public partial class MainWindow : Window
         return true;
     }
 
-    private async Task InstallAdkFromMicrosoftAsync(AdkPrerequisiteStatus status)
+    private async Task<AdkPrerequisiteStatus> WaitForAdkReadyAsync()
     {
-        var installAdk = !status.AdkInstalled || !status.UsableByKitScripts;
-        var installWinPe = !status.WinPeAddonInstalled || !status.UsableByKitScripts;
+        // El instalador puede terminar antes de que registro/archivos
+        // sean visibles para este proceso: se sondea sin exigir reinicio.
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(45);
+        while (true)
+        {
+            var current = DetectAdkPrerequisites(forceRefresh: true);
+            if (current.IsReady || DateTime.UtcNow >= deadline) return current;
+            await Task.Delay(TimeSpan.FromSeconds(2));
+        }
+    }
+
+    private async Task InstallAdkFromMicrosoftAsync(AdkPrerequisiteStatus status, bool repair)
+    {
+        var installAdk = !status.AdkInstalled;
+        var installWinPe = !status.WinPeAddonInstalled;
+        // Si ya hay una raíz detectada (aunque incompleta), se instala/
+        // repara ahí; no se crea una segunda instalación en otra ruta.
+        var installPath = AdkPrerequisites.InstallPathFor(
+            status.AdkInstalled || !installAdk ? status.AdkRoot
+            : status.WinPeRoot == null ? status.AdkRoot
+            : AdkPrerequisites.NormalizeAdkRoot(status.WinPeRoot));
+        var installPathArg = string.IsNullOrWhiteSpace(installPath)
+            ? string.Empty
+            : $" /installpath \"{installPath}\"";
+        if (repair) Log("Reparación: se reinstala solo el componente incompleto, sin desinstalar el ADK.");
         var workDir = Path.Combine(Path.GetTempPath(), "ZeroDeploy-AdkInstall-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workDir);
         Log($"Descargando instaladores oficiales de Microsoft en {workDir}…");
@@ -3287,7 +3391,7 @@ public partial class MainWindow : Window
             var setup = Path.Combine(workDir, "adksetup.exe");
             await DownloadOfficialInstallerAsync(AdkSetupUrl, setup, "Windows ADK");
             await RunElevatedInstallerAsync(setup,
-                "/quiet /norestart /ceip off /features OptionId.DeploymentTools",
+                $"/quiet /norestart /ceip off{installPathArg} /features OptionId.DeploymentTools",
                 "Windows ADK (Deployment Tools)");
         }
         else
@@ -3300,7 +3404,7 @@ public partial class MainWindow : Window
             var setup = Path.Combine(workDir, "adkwinpesetup.exe");
             await DownloadOfficialInstallerAsync(AdkWinPeSetupUrl, setup, "complemento WinPE");
             await RunElevatedInstallerAsync(setup,
-                "/quiet /norestart /ceip off /features OptionId.WindowsPreinstallationEnvironment",
+                $"/quiet /norestart /ceip off{installPathArg} /features OptionId.WindowsPreinstallationEnvironment",
                 "complemento Windows PE");
         }
         else
@@ -3312,8 +3416,29 @@ public partial class MainWindow : Window
     private async Task DownloadOfficialInstallerAsync(string url, string destination, string label)
     {
         Log($"Descargando {label} desde Microsoft ({url})…");
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        // Redirecciones manuales: go.microsoft.com redirige a
+        // download.microsoft.com; cada salto debe seguir en dominios
+        // oficiales Microsoft por HTTPS, nunca a un tercero.
+        using var handler = new HttpClientHandler { AllowAutoRedirect = false };
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(30) };
+        var current = ValidateMicrosoftDownloadUri(new Uri(url), label);
+        HttpResponseMessage? response = null;
+        for (var redirect = 0; redirect <= 5; redirect++)
+        {
+            response?.Dispose();
+            response = await http.GetAsync(current, HttpCompletionOption.ResponseHeadersRead);
+            if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
+            {
+                var location = response.Headers.Location
+                    ?? throw new InvalidOperationException($"Redirección de Microsoft sin destino descargando {label}.");
+                current = ValidateMicrosoftDownloadUri(new Uri(current, location), label);
+                continue;
+            }
+            break;
+        }
+        if (response is null || (int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
+            throw new InvalidOperationException($"Demasiadas redirecciones descargando {label} desde Microsoft.");
+        using var _responseGuard = response;
         response.EnsureSuccessStatusCode();
         var total = response.Content.Headers.ContentLength;
         await using (var source = await response.Content.ReadAsStreamAsync())
@@ -3341,6 +3466,24 @@ public partial class MainWindow : Window
             throw new InvalidOperationException($"La descarga de {label} quedó vacía. Comprueba la conexión y el proxy/firewall.");
         VerifyMicrosoftSignature(destination, label);
         Log($"{label} descargado ({new FileInfo(destination).Length / 1024} KB) y firma de Microsoft verificada.");
+    }
+
+    private static Uri ValidateMicrosoftDownloadUri(Uri uri, string label)
+    {
+        string[] domains = ["microsoft.com", "windowsupdate.com", "aka.ms"];
+        var host = uri.Host.TrimEnd('.').ToLowerInvariant();
+        var allowed = domains.Any(d => host == d || host.EndsWith("." + d, StringComparison.Ordinal));
+        if (uri.Scheme == Uri.UriSchemeHttp && allowed)
+        {
+            var builder = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps };
+            if (builder.Port == 80) builder.Port = -1;
+            uri = builder.Uri;
+        }
+        if (uri.Scheme != Uri.UriSchemeHttps || !allowed ||
+            !string.IsNullOrEmpty(uri.UserInfo) || !uri.IsDefaultPort)
+            throw new InvalidOperationException(
+                $"Descarga de {label} cancelada: destino fuera de Microsoft ({uri.Host}).");
+        return uri;
     }
 
     private void VerifyMicrosoftSignature(string path, string label)
@@ -3405,13 +3548,33 @@ public partial class MainWindow : Window
         }
 
         Log($"Instalador de {label} finalizado con código {exitCode}. Registro: {logPath}");
+        LogInstallerTail(logPath, label);
         // 0 = OK; 3010/1641 = OK, reinicio pendiente.
         if (exitCode is 3010 or 1641)
             Log($"AVISO: {label} pide reiniciar el equipo. Se verificará igualmente; si no se detecta, reinicia y vuelve a pulsar «Crear USB».");
         else if (exitCode != 0)
             throw new InvalidOperationException(
                 $"El instalador de {label} falló con código {exitCode}. Revisa su registro en {logPath} " +
-                "(causas típicas: otra versión del ADK a medio instalar, antivirus o falta de espacio).");
+                "(causas típicas: otra versión del ADK a medio instalar, antivirus o falta de espacio). " +
+                "No desinstales nada: vuelve a pulsar «Instalar desde Microsoft» y el Builder intentará reparar el componente que falta.");
+    }
+
+    private void LogInstallerTail(string logPath, string label)
+    {
+        try
+        {
+            if (!File.Exists(logPath)) return;
+            var lines = File.ReadLines(logPath)
+                .Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+                            l.Contains("fail", StringComparison.OrdinalIgnoreCase) ||
+                            l.Contains("return code", StringComparison.OrdinalIgnoreCase) ||
+                            l.Contains("exit code", StringComparison.OrdinalIgnoreCase))
+                .TakeLast(8)
+                .ToList();
+            foreach (var line in lines)
+                Log($"  [{label} log] {line.Trim()}");
+        }
+        catch { /* el log del instalador es diagnóstico, no bloqueante */ }
     }
 
 }

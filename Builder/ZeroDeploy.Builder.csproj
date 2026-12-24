@@ -11,7 +11,15 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\Assets\zerodeploy.ico</ApplicationIcon>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <Version>1.0.0</Version>
+    <Version>5.2.5</Version>
+    <AssemblyVersion>5.2.5.0</AssemblyVersion>
+    <FileVersion>5.2.5.0</FileVersion>
+    <InformationalVersion>5.2.5</InformationalVersion>
+    <Product>ZeroDeploy Builder</Product>
+    <Company>ZeroDeploy</Company>
+    <AssemblyTitle>ZeroDeploy Builder</AssemblyTitle>
+    <Description>ZeroDeploy Builder - creador de USB de despliegue de Windows</Description>
+    <Copyright>Copyright (c) ZeroDeploy</Copyright>
     <!-- Release comercial sin laboratorio: dotnet publish -p:ZeroDeployDisableLab=true
          define ZERODEPLOY_DISABLE_LAB y el modo LAB queda imposible aunque
          exista lab-mode.json o ZERODEPLOY_LAB=1. El kit comercial tampoco

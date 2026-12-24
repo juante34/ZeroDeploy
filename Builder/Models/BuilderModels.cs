@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
@@ -667,10 +667,25 @@ public class AdkPrerequisiteStatus
     /// <summary>Raíz WinPE amd64 detectada, si existe.</summary>
     public string? WinPeRoot { get; set; }
 
+    /// <summary>DISM del ADK detectado (Deployment Tools), si existe.</summary>
+    public string? DismPath { get; set; }
+
+    /// <summary>copype.cmd detectado, si existe (informativo).</summary>
+    public string? CopypePath { get; set; }
+
+    /// <summary>winpe.wim detectado (cualquier idioma), si existe.</summary>
+    public string? WinPeWimPath { get; set; }
+
+    /// <summary>Carpeta Media de WinPE amd64 detectada, si existe.</summary>
+    public string? MediaRoot { get; set; }
+
+    /// <summary>Raíces ADK evaluadas, con su origen, para diagnóstico.</summary>
+    public List<string> SearchedRoots { get; set; } = new();
+
     /// <summary>
-    /// True si los archivos que necesitan los scripts del kit están en la
-    /// ruta por defecto de Microsoft (Create-ZeroDeployUSB.ps1 usa esa ruta
-    /// fija para los archivos de arranque UEFI).
+    /// True si Deployment Tools y WinPE están completos en alguna raíz
+    /// detectada (registro, entorno o ruta personalizada). Los scripts
+    /// reciben esas rutas explícitas; no se exige la ruta por defecto.
     /// </summary>
     public bool UsableByKitScripts { get; set; }
 

@@ -14,7 +14,11 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$OutputBootDir,
 
-    [string]$AdkWinPeRoot = "C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Windows Preinstallation Environment\amd64",
+    # Vacio = autodetectar (registro KitsRoot10, WinPERoot/DandIRoot,
+    # InstallLocation y rutas conocidas). Una ruta personalizada valida
+    # se usa tal cual; no se exige la ruta por defecto de Microsoft.
+    [string]$AdkWinPeRoot = "",
+    [string]$DismPath = "",
 
     # Por defecto, Drivers\WinPE (almacenamiento/red minimos) si contiene INF.
     [string]$DriversFolder = "",
@@ -37,7 +41,82 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$baseWim = Join-Path $AdkWinPeRoot "en-us\winpe.wim"
+function Resolve-ZeroDeployAdkWinPeRoot {
+    param([string]$RequestedRoot)
+    $candidates = @()
+    if ($RequestedRoot) { $candidates += $RequestedRoot }
+    if ($env:WinPERoot) { $candidates += (Join-Path $env:WinPERoot "amd64") }
+    if ($env:DandIRoot) {
+        $candidates += (Join-Path (Split-Path -Parent $env:DandIRoot) "Windows Preinstallation Environment\amd64")
+    }
+    foreach ($regPath in @(
+        "HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots")) {
+        try {
+            $kitsRoot = (Get-ItemProperty -Path $regPath -Name KitsRoot10 -ErrorAction Stop).KitsRoot10
+            if ($kitsRoot) {
+                $candidates += (Join-Path $kitsRoot "Assessment and Deployment Kit\Windows Preinstallation Environment\amd64")
+            }
+        } catch { }
+    }
+    foreach ($uninstallRoot in @(
+        "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
+        try {
+            Get-ChildItem $uninstallRoot -ErrorAction Stop | ForEach-Object {
+                $props = Get-ItemProperty $_.PsPath -ErrorAction SilentlyContinue
+                if ($props.DisplayName -match "Assessment and Deployment Kit|Windows PE.*Add-on" -and $props.InstallLocation) {
+                    $loc = ([string]$props.InstallLocation).TrimEnd('\')
+                    if ($loc -match "Assessment and Deployment Kit$") {
+                        $candidates += (Join-Path $loc "Windows Preinstallation Environment\amd64")
+                    } else {
+                        $candidates += (Join-Path $loc "Assessment and Deployment Kit\Windows Preinstallation Environment\amd64")
+                    }
+                }
+            }
+        } catch { }
+    }
+    foreach ($pf in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, "C:\Program Files (x86)", "C:\Program Files")) {
+        if ($pf) { $candidates += (Join-Path $pf "Windows Kits\10\Assessment and Deployment Kit\Windows Preinstallation Environment\amd64") }
+    }
+    foreach ($candidate in ($candidates | Select-Object -Unique)) {
+        $wim = @("en-us\winpe.wim", "es-es\winpe.wim") |
+            ForEach-Object { Join-Path $candidate $_ } |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+        if (-not $wim -and (Test-Path $candidate)) {
+            $wim = Get-ChildItem $candidate -Directory -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notin @("Media", "WinPE_OCs") } |
+                ForEach-Object { Join-Path $_.FullName "winpe.wim" } |
+                Where-Object { Test-Path $_ } | Select-Object -First 1
+        }
+        if ($wim -and (Test-Path (Join-Path $candidate "Media\Boot\boot.sdi")) -and
+            (Test-Path (Join-Path $candidate "Media\EFI\Boot\bootx64.efi"))) {
+            return [PSCustomObject]@{ Root = $candidate; WinPeWim = $wim }
+        }
+    }
+    throw "No se encontro una instalacion completa de Windows ADK + complemento WinPE amd64 (winpe.wim, Media\Boot\boot.sdi y Media\EFI\Boot\bootx64.efi). Raices evaluadas: $($candidates -join '; '). Instala o repara ambos desde el Builder; no hace falta desinstalar ni usar la ruta por defecto."
+}
+$resolvedAdk = Resolve-ZeroDeployAdkWinPeRoot -RequestedRoot $AdkWinPeRoot
+$AdkWinPeRoot = $resolvedAdk.Root
+if (-not $DismPath -or -not (Test-Path $DismPath)) {
+    $adkRootFromWinPe = Split-Path -Parent (Split-Path -Parent $AdkWinPeRoot)
+    $dismCandidates = @(
+        (Join-Path $adkRootFromWinPe "Deployment Tools\amd64\DISM\dism.exe"),
+        (Join-Path $adkRootFromWinPe "Deployment Tools\DISM\dism.exe")
+    )
+    if ($env:DISMRoot) { $dismCandidates = @((Join-Path $env:DISMRoot "dism.exe")) + $dismCandidates }
+    $DismPath = $dismCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $DismPath) {
+        $systemDism = Get-Command dism.exe -ErrorAction SilentlyContinue
+        if ($systemDism) { $DismPath = $systemDism.Source }
+    }
+    if (-not $DismPath) { throw "No se encontro DISM del ADK ni del sistema. Repara Deployment Tools desde el Builder." }
+}
+Write-Host "ADK WinPE detectado en: $AdkWinPeRoot"
+Write-Host "DISM: $DismPath"
+
+
+$baseWim = $resolvedAdk.WinPeWim
 $ocRoot  = Join-Path $AdkWinPeRoot "WinPE_OCs"
 $bootSdi = Join-Path $AdkWinPeRoot "Media\Boot\boot.sdi"
 $applyScriptSrc = Join-Path $PSScriptRoot "WinPE\Apply-ZeroDeployImage.ps1"
@@ -122,7 +201,7 @@ Copy-Item -Path $baseWim -Destination $targetWim -Force
 Copy-Item -Path $bootSdi -Destination (Join-Path $OutputBootDir "boot.sdi") -Force
 
 Write-Host "[1/5] Montando winpe.wim..."
-& dism.exe /Mount-Image /ImageFile:"$targetWim" /Index:1 /MountDir:"$mountDir"
+& $DismPath /Mount-Image /ImageFile:"$targetWim" /Index:1 /MountDir:"$mountDir"
 if ($LASTEXITCODE -ne 0) { throw "Error montando boot.wim" }
 
 $committed = $false
@@ -157,7 +236,7 @@ try {
             continue
         }
         Write-Host "  + $($package.Name)"
-        & dism.exe /Image:"$mountDir" /Add-Package /PackagePath:"$cab" | Out-Null
+        & $DismPath /Image:"$mountDir" /Add-Package /PackagePath:"$cab" | Out-Null
         if ($LASTEXITCODE -ne 0) {
             if ($package.Required) { throw "DISM no pudo instalar $($package.Name) (codigo $LASTEXITCODE)." }
             Write-Warning "No se pudo instalar el paquete opcional $($package.Name) (codigo $LASTEXITCODE); se continua."
@@ -173,7 +252,7 @@ try {
     }
     if (-not [string]::IsNullOrWhiteSpace($DriversFolder) -and (Test-Path $DriversFolder)) {
         Write-Host "[3/5] Inyectando drivers de almacenamiento base en WinPE..."
-        & dism.exe /Image:"$mountDir" /Add-Driver /Driver:"$DriversFolder" /Recurse | Out-Null
+        & $DismPath /Image:"$mountDir" /Add-Driver /Driver:"$DriversFolder" /Recurse | Out-Null
         if ($LASTEXITCODE -ne 0) {
             throw "DISM no pudo inyectar los drivers WinPE de $DriversFolder (codigo $LASTEXITCODE). Sin driver de almacenamiento WinPE puede no ver el NVMe (VMD/RST) y elegir otro disco: no se genera un boot.wim a medias."
         }
@@ -182,7 +261,7 @@ try {
     }
 
     Write-Host "[4/5] Configurando teclado es-ES, GUI HTA, motor y clave publica USB..."
-    & dism.exe /Image:"$mountDir" /Set-InputLocale:0c0a:0000040a | Out-Null
+    & $DismPath /Image:"$mountDir" /Set-InputLocale:0c0a:0000040a | Out-Null
 
     $zeroDeployDir = Join-Path $mountDir "Windows\System32\ZeroDeploy"
     New-Item -ItemType Directory -Path $zeroDeployDir -Force | Out-Null
@@ -255,7 +334,7 @@ cmd.exe /k
         throw "boot.wim incompleto: falta la marca de laboratorio. No se reemplaza el anterior."
     }
     Write-Host "[5/5] Guardando y desmontando boot.wim..."
-    & dism.exe /Unmount-Image /MountDir:"$mountDir" /Commit
+    & $DismPath /Unmount-Image /MountDir:"$mountDir" /Commit
     if ($LASTEXITCODE -ne 0) { throw "Error guardando boot.wim (codigo $LASTEXITCODE)" }
     $committed = $true
     Move-Item -Path $targetWim -Destination (Join-Path $OutputBootDir "boot.wim") -Force
@@ -263,8 +342,8 @@ cmd.exe /k
 finally {
     if (-not $committed -and (Test-Path $mountDir)) {
         Write-Warning "La construccion WinPE fallo; desmontando sin guardar cambios."
-        & dism.exe /Unmount-Image /MountDir:"$mountDir" /Discard | Out-Null
-        & dism.exe /Cleanup-Wim | Out-Null
+        & $DismPath /Unmount-Image /MountDir:"$mountDir" /Discard | Out-Null
+        & $DismPath /Cleanup-Wim | Out-Null
     }
 }
 

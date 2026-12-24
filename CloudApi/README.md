@@ -51,9 +51,9 @@ cada refresh/reserve/preissue.
 
 | Plan | Features | Modos | Perfiles máx. | Dispositivos Builder | Cuota incluida/mes | Preissue máx./lote |
 |---|---|---|---|---|---|---|
-| `free` | `usb_deploy` | `usb` | 1 | 1 | 3 | — (sin feature) |
-| `pro-tech` | `usb_deploy`, `rmm_deploy`, `offline_preissue`, `advanced_profiles` | `usb`, `rmm` | 5 | 2 | 25 | 10 |
-| `pro-msp` | anteriores + `multi_client_profiles` | `usb`, `rmm` | ilimitado | 10 | — (por créditos) | 50 |
+| `free` | `usb-workshop`, `winget-catalog`, `backup-basic` | `workshop` | 1 | 1 | 3 | — (sin `offline-preissue`) |
+| `pro-tech` | Free + `usb-supplier`, `usb-enduser`, `white-label`, `domain`, `custom-apps`, `desktop-files`, `backup-pro`, `oem-drivers`, `offline-preissue` | `workshop`, `supplier`, `enduser` | 5 | 2 | 25 | 10 |
+| `pro-msp` | anteriores + `multi-client-profiles` | `workshop`, `supplier`, `enduser` | ilimitado | 10 | — (por créditos) | 50 |
 
 - Consumo por despliegue: primero cuota mensual incluida (mes natural
   UTC, `deployment_quota` por licencia, ajustable en el alta); agotada,
@@ -85,7 +85,7 @@ válida se mantiene el flujo MSP anterior (respuesta sin entitlement).
 { "entitlement": "<JWT ES256>", "tokenType": "zd-entitlement",
   "expiresAt": "…", "tenantId": "ten_…",
   "license": { "id": "lic_…", "plan": "pro-tech", "status": "active", "expiresAt": null },
-  "features": ["usb_deploy", "…"], "modes": ["usb", "rmm"],
+  "scope": "builder", "features": ["usb-workshop", "…"], "modes": ["workshop", "supplier", "enduser"],
   "limits": { "maxProfiles": 5, "maxDevices": 2, "deploymentQuota": 25,
               "maxPreissueBatch": 10, "entitlementTtlHours": 72,
               "deploymentTokenTtlMinutes": 15, "preissueMaxTtlHours": 72 },
@@ -101,6 +101,20 @@ JWT entitlement: cabecera `{ alg: "ES256", typ: "zd-entitlement", kid }`;
 claims `iss`, `sub` = licenseId, `tenantId`, `plan`, `features`, `modes`,
 `limits`, `deviceBinding`, `builderVersion`, `jti`, `iat`, `exp` = iat +
 72 h. El `jti` queda registrado en BD: revocable antes del `exp`.
+
+### `POST /v1/licenses/usb-entitlement` — Bearer Builder
+
+`{ profileHash, usbIdHash, mode, features, maxInstallations? }` → `201`
+con entitlement USB (`scope=usb`, JWT ES256, exp 72 h, `jti` registrado y
+revocable) ligado a `deviceBinding={profileHash, usbIdHash, mode}`.
+`profileHash` es el SHA256 de los bytes exactos de `usb-profile.json`
+(única fuente en Builder/Sync/Create/WinPE). Solo planes Pro; valida
+modo, features del plan (con la feature del modo) y topes
+(`maxProfiles`, `maxInstallationsPerUsb`). `limits.offlineGrace` solo en
+`workshop` (máx. 3 despliegues, ventana 72 h); en supplier/enduser es
+`null`. Un entitlement USB no puede refrescarse a Builder ni preemitir
+(`403 entitlement_scope_not_allowed`); reserve acepta USB (binding
+coincidente) o Builder.
 
 ### `POST /v1/licenses/refresh` — `Authorization: Bearer <entitlement>`
 
@@ -158,7 +172,7 @@ después del `exp` (despliegues largos / vuelta de offline); pasado eso,
 
 ### `POST /v1/deployments/preissue` — Bearer entitlement + `Idempotency-Key`
 
-Solo planes con `offline_preissue`. Para trabajo offline explícito del
+Solo planes con `offline-preissue`, solo Builder (`scope=builder`) y modos `supplier`/`enduser`. Para trabajo offline explícito del
 proveedor/usuario: lote todo-o-nada (si no hay cuota/créditos para el
 lote entero, `402` y no se consume nada), máximo por plan (10/50, tope
 absoluto 50), `expiresInHours` 1–72 (def. 72).

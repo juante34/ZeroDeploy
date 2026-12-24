@@ -6,6 +6,27 @@ corregido: `ZeroDeploy-Kit-USB-v5.1.zip`. Regresión:
 `Tests/Test-AuditV51Static.py` (todas OK), más suites v5 existentes OK y
 Builder/UI/motor compilados Release Windows con 0 errores y 0 avisos.
 
+## Nota v5.2 — integración de licencias (2026-12-24)
+
+Desajustes corregidos entre CloudApi, Builder y WinPE: planes/features/
+modos unificados (`free`/`pro-tech`/`pro-msp`, `workshop`/`supplier`/
+`enduser`); nuevo `POST /v1/licenses/usb-entitlement` (Bearer Builder)
+que emite entitlement `scope=usb` ligado a `profileHash`+`usbIdHash`+
+modo (exp 72 h, `jti` registrado/revocable, gracia offline solo
+workshop máx. 3/72 h); `profileHash` = SHA256 de los bytes exactos de
+`usb-profile.json` en Builder/Sync/Create/WinPE y `usbIdHash` con una
+sola fórmula; Builder escribe `entitlement.jwt` y tokens preemitidos
+supplier/enduser al crear USB Pro comercial y bloquea con API
+placeholder/sin red/sin serie (LAB separado, sin API); manifiesto
+firmado cubre entitlement/tokens/config pública y WinPE rechaza
+licencia no listada. **Sin servicio activo**: no se abrieron cuentas, no
+se gastó, no se publicó; endpoint y clave siguen placeholder y los
+precios son hipótesis. Kit `ZeroDeploy-Kit-USB-v5.2.zip` verificado sin
+Datto/PDB/clave privada/lab-mode/entitlement ni tokens reales.
+Limitaciones: clon sector a sector de tokens preemitidos/gracia antes
+de su uso (mitigado por caducidad ≤72 h, liga a pendrive y reconciliación
+online), y validación en Windows/WinPE real pendiente de Teo.
+
 ## Crítico — corregido
 
 1. **Disco destino = el interno más grande.** Con SSD de sistema + HDD de

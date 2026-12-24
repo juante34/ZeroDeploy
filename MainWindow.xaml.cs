@@ -28,7 +28,7 @@ public partial class MainWindow : Window
     // Modo/plan del despliegue (perfil USB firmado vía usb-deploy-state.json, o
     // apps.json en manual/Datto). Deciden si se puede saltar sin red.
     private string _mode = "enduser"; // fail-closed: sin modo valido no se salta sin red      // workshop | supplier | enduser
-    private string _edition = "free";       // free | pro-lab
+    private string _edition = "free";       // free | pro-tech | pro-msp | pro-lab
     private string _profileId = string.Empty;
     private DeploymentState? _state;
     private bool _resumeLimitReached;
@@ -46,8 +46,22 @@ public partial class MainWindow : Window
         "enduser" => "Usuario final",
         _ => "Taller"
     };
-    private string PlanLabel => string.Equals(_edition, "pro-lab", StringComparison.OrdinalIgnoreCase)
-        ? "Pro (laboratorio)" : "Free";
+    private string PlanLabel => _edition.ToLowerInvariant() switch
+    {
+        "pro-tech" => "Pro Tech",
+        "pro-msp" => "Pro MSP",
+        "pro-lab" => "Pro (laboratorio)",
+        _ => "Free"
+    };
+
+    private static string NormalizeEdition(string? edition) =>
+        edition?.Trim().ToLowerInvariant() switch
+        {
+            "pro-tech" => "pro-tech",
+            "pro-msp" => "pro-msp",
+            "pro-lab" => "pro-lab",
+            _ => "free"
+        };
 
     public MainWindow()
     {
@@ -96,8 +110,7 @@ public partial class MainWindow : Window
         _defaultDomain = string.IsNullOrWhiteSpace(config.DefaultDomain) ? string.Empty : config.DefaultDomain;
         _emergencyPin = string.IsNullOrWhiteSpace(config.EmergencyExitPin) ? string.Empty : config.EmergencyExitPin;
         _emergencyPinHash = string.IsNullOrWhiteSpace(config.EmergencyExitPinHash) ? string.Empty : config.EmergencyExitPinHash.Trim().ToLowerInvariant();
-        _edition = string.Equals(config.License?.Edition?.Trim(), "pro-lab", StringComparison.OrdinalIgnoreCase)
-            ? "pro-lab" : "free";
+        _edition = NormalizeEdition(config.License?.Edition);
         if (!string.IsNullOrWhiteSpace(config.UsbProfile?.Mode))
             _mode = config.UsbProfile.Mode.Trim().ToLowerInvariant();
 
@@ -128,8 +141,7 @@ public partial class MainWindow : Window
             if (root.TryGetProperty("usbMode", out var modeEl) && modeEl.GetString() is { Length: > 0 } metaMode)
                 _mode = metaMode.Trim().ToLowerInvariant();
             if (root.TryGetProperty("edition", out var edEl) && edEl.GetString() is { Length: > 0 } metaEdition)
-                _edition = string.Equals(metaEdition.Trim(), "pro-lab", StringComparison.OrdinalIgnoreCase)
-                    ? "pro-lab" : "free";
+                _edition = NormalizeEdition(metaEdition);
             if (root.TryGetProperty("profileId", out var pidEl))
                 _profileId = pidEl.GetString() ?? string.Empty;
             var profile = root.TryGetProperty("appsProfile", out var pEl) ? pEl.GetString() : "Default";

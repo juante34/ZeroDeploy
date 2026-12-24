@@ -1,0 +1,58 @@
+﻿ZeroDeploy Builder 5.2.5
+========================
+
+ZeroDeploy crea USB de despliegue de Windows para talleres, tecnicos y
+proveedores de servicios IT: Windows desatendido, aplicaciones, drivers,
+backup de datos y perfiles guardables, con planes Free y Pro.
+
+COMO ABRIRLO
+------------
+1. Descomprime TODO el ZIP en una carpeta local, por ejemplo C:\ZeroDeploy.
+   No ejecutes el programa desde dentro del ZIP.
+2. Doble clic en ZeroDeploy.Builder.exe.
+3. Acepta el permiso de administrador de Windows (UAC). Es necesario
+   para crear el USB de despliegue.
+
+No hace falta ningun .cmd ni instalar .NET: el cliente es autonomo
+(self-contained) para Windows x64.
+
+Si Windows SmartScreen avisa de que el editor no esta verificado, pulsa
+"Mas informacion" y despues "Ejecutar de todas formas" solo si el ZIP
+procede de tu proveedor habitual de ZeroDeploy. La firma de codigo se
+activara en las versiones comerciales.
+
+PRIMEROS PASOS
+--------------
+- Configura el perfil (modo taller/proveedor/usuario, aplicaciones,
+  limites) y guardalo para reutilizarlo.
+- Pulsa "Crear USB listo para desplegar": el Builder comprueba los
+  prerrequisitos (Windows ADK + complemento WinPE) y, si falta algo,
+  ofrece instalarlo desde Microsoft antes de tocar el pendrive.
+- Prueba siempre primero en una maquina virtual o equipo de laboratorio:
+  el despliegue borra el disco destino.
+
+DETALLES Y SOPORTE
+------------------
+- Guia completa de la prueba USB: LEEME-PRUEBA-USB.txt
+- Registro de arranque: C:\ProgramData\ZeroDeploy\logs\builder-startup.log
+- Si el Builder no abre, haz una foto del mensaje de error y envia ese
+  registro a soporte. No hay cierre silencioso: la causa se muestra en
+  pantalla.
+
+SI EL ADK/WINPE YA ESTABA INSTALADO
+-----------------------------------
+No desinstales nada. La 5.2.5 detecta el ADK y el complemento WinPE
+aunque esten en una ruta personalizada o en carpetas distintas, y los
+usa tal cual. Si falta un componente, "Instalar desde Microsoft" lo
+instala o repara en la raiz detectada y verifica los archivos reales
+antes de darlo por bueno. El pendrive no se toca hasta que los
+prerrequisitos estan completos.
+
+SI LA CREACION DEL USB SE DETUVO DESCARGANDO WINDOWS
+-----------------------------------------------------
+No desinstales nada y no formatees el pendrive a mano. La 5.2.5 acepta
+el catalogo oficial de Microsoft (dl.delivery.mp.microsoft.com) subiendo
+la descarga a HTTPS y reanuda el archivo parcial si ya habia empezado.
+Vuelve a pulsar "Crear USB listo para desplegar" con el mismo pendrive:
+la preparacion continua donde se quedo y el pendrive no se toca hasta
+que la imagen esta descargada y verificada.

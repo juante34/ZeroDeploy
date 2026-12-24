@@ -156,15 +156,36 @@ function Resolve-DriverPlan {
     return "free"
 }
 
-function Test-AllowedDriverUrl {
-    param([string]$Url)
-    try { $uri = [Uri]$Url } catch { return $false }
-    if ($uri.Scheme -ne "https") { return $false }
-    $hostName = $uri.Host.ToLowerInvariant()
-    foreach ($domain in @("dell.com", "hp.com", "lenovo.com", "microsoft.com")) {
-        if ($hostName -eq $domain -or $hostName.EndsWith("." + $domain)) { return $true }
+$script:AllowedDriverDomains = @(
+    "dell.com", "hp.com", "lenovo.com",
+    "microsoft.com", "windowsupdate.com", "aka.ms"
+)
+function Test-AllowedDriverHost {
+    param([string]$HostName)
+    $h = $HostName.Trim().TrimEnd('.').ToLowerInvariant()
+    foreach ($domain in $script:AllowedDriverDomains) {
+        if ($h -eq $domain -or $h.EndsWith("." + $domain)) { return $true }
     }
     return $false
+}
+function ConvertTo-SafeDriverUri {
+    param([string]$Url)
+    try { $uri = [Uri]$Url } catch { return $null }
+    if ($uri.UserInfo -or -not (Test-AllowedDriverHost $uri.Host)) { return $null }
+    if ($uri.Scheme -eq "http") {
+        # Catalogos OEM (Lenovo/HP) aun publican http:// en algunos packs:
+        # se sube a HTTPS solo en dominios oficiales; nunca en claro.
+        $builder = New-Object System.UriBuilder($uri)
+        $builder.Scheme = "https"
+        if ($builder.Port -eq 80) { $builder.Port = -1 }
+        $uri = $builder.Uri
+    } elseif ($uri.Scheme -ne "https") { return $null }
+    if (-not $uri.IsDefaultPort) { return $null }
+    return $uri
+}
+function Test-AllowedDriverUrl {
+    param([string]$Url)
+    return ($null -ne (ConvertTo-SafeDriverUri $Url))
 }
 
 function Test-VendorSignature {
@@ -182,17 +203,55 @@ function Invoke-DriverDownload {
     $dir = Split-Path -Parent $Destination
     if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $tmp = "$Destination.part"
-    if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
-    if (-not (Test-AllowedDriverUrl $Url)) {
+    $uri = ConvertTo-SafeDriverUri $Url
+    if (-not $uri) {
         throw "URL de drivers no permitida (solo HTTPS de Dell/HP/Lenovo/Microsoft): $Url"
     }
-    Write-DriverLog "Descargando $Url"
-    $client = New-Object System.Net.WebClient
-    try {
-        $client.Headers.Add("User-Agent", "ZeroDeploy-Drivers/5.0")
-        $client.DownloadFile($Url, $tmp)
-    } finally { $client.Dispose() }
+    Write-DriverLog "Descargando $($uri.AbsoluteUri)"
+    # Redirecciones manuales validadas una a una (los CDN OEM redirigen
+    # entre subdominios oficiales; WebClient las seguiria sin control) y
+    # reanudacion con Range si quedo un .part de un intento anterior.
+    $downloaded = $false
+    for ($redirect = 0; $redirect -le 5 -and -not $downloaded; $redirect++) {
+        $request = [System.Net.HttpWebRequest]::Create($uri)
+        $request.AllowAutoRedirect = $false
+        $request.UserAgent = "ZeroDeploy-Drivers/5.2.5"
+        $request.Timeout = 120000
+        $request.ReadWriteTimeout = 120000
+        $existing = 0L
+        if (Test-Path $tmp) {
+            $existing = (Get-Item $tmp).Length
+            if ($existing -gt 0) { $request.AddRange($existing) }
+        }
+        $response = $null
+        try {
+            try { $response = $request.GetResponse() }
+            catch [System.Net.WebException] {
+                if ($_.Exception.Response) { $response = $_.Exception.Response } else { throw }
+            }
+            $status = [int]$response.StatusCode
+            if ($status -in 301,302,303,307,308) {
+                $location = $response.Headers["Location"]
+                if (-not $location) { throw "Redireccion de drivers sin destino." }
+                $next = New-Object System.Uri($uri, $location)
+                $uri = ConvertTo-SafeDriverUri $next.AbsoluteUri
+                if (-not $uri) { throw "Redireccion de drivers fuera de la allowlist OEM: $($next.Host)" }
+                continue
+            }
+            if ($status -eq 416 -and $existing -gt 0) { $downloaded = $true; break }
+            if ($status -ne 200 -and $status -ne 206) {
+                throw "HTTP $status descargando drivers desde $($uri.Host)."
+            }
+            $append = ($status -eq 206 -and $existing -gt 0)
+            $mode = if ($append) { [System.IO.FileMode]::Append } else { [System.IO.FileMode]::Create }
+            $source = $response.GetResponseStream()
+            $target = New-Object System.IO.FileStream($tmp, $mode, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+            try { $source.CopyTo($target) } finally { $target.Dispose(); $source.Dispose() }
+            $downloaded = $true
+        } finally { if ($response) { $response.Dispose() } }
+    }
+    if (-not $downloaded) { throw "Demasiadas redirecciones descargando drivers." }
     if (-not (Test-Path $tmp) -or (Get-Item $tmp).Length -eq 0) {
         throw "Descarga vacia desde $Url"
     }

@@ -2,8 +2,40 @@
 
 Formato Keep a Changelog + SemVer.
 
-## [Unreleased]
+## [5.2.5] - 2026-12-24
+
+### Fixed
+- Kit v5.2.5: corregida la descarga de la imagen de Windows. El catalogo
+  MCT publica la ESD como http://dl.delivery.mp.microsoft.com/... y la
+  validacion la rechazaba como "fuera de Microsoft". Ahora los dominios
+  oficiales (microsoft.com, windowsupdate.com, aka.ms) se suben a HTTPS,
+  cada redireccion se valida, la descarga es reanudable (.part + Range)
+  y el SHA1 del catalogo sigue decidiendo. Mismo criterio en drivers OEM
+  (Dell/HP/Lenovo/Microsoft) y en el instalador ADK del Builder.
+  Nuevo smoke test de flujo completo (Tests/Test-SmokeFlow525.py) que
+  debe pasar antes de entregar un kit.
+- Kit v5.2.4: detección ADK/WinPE real por registro KitsRoot10,
+  InstallLocation, variables WinPERoot/DandIRoot y rutas personalizadas;
+  ADK y WinPE pueden estar en raíces distintas. Ya no se exige
+  bootmgfw.efi ni BCD plantilla en la Media del ADK 26100 (basta
+  bootx64.efi + boot.sdi; el BCD se crea si falta) ni la ruta por
+  defecto. Instalación automática con /installpath de la raíz
+  detectada, espera de verificación y reparación del componente
+  incompleto sin desinstalar nada.
+- Kit v5.2.4: el Builder se abre directamente con doble clic en
+  ZeroDeploy.Builder.exe (icono, manifiesto administrador y metadatos
+  de producto/versión 5.2.4). Retirado el lanzador .cmd del kit;
+  LEEME.txt profesional e instalador con acceso directo en escritorio
+  y menú Inicio por defecto.
+- Kit v5.2.2: corregido NullReferenceException de arranque
+  (ApplyBackupPlanState durante InitializeComponent).
+- Kit v5.2.1: Builder y UI self-contained (sin exigir .NET Desktop Runtime), arranque con log y errores visibles, pasos de inicio protegidos y lanzador ABRIR-ZeroDeploy-Builder.cmd.
 ### Added
+- Integración v5.2 de licencias: contrato único Free/Pro Tech/Pro MSP en
+  CloudApi, Builder y WinPE; entitlement USB (scope=usb) ligado a
+  profileHash (bytes exactos de usb-profile.json) + usbIdHash + modo,
+  preemisión offline supplier/enduser y gracia workshop firmada.
+  Servicio aún no desplegado (placeholder); sin cuentas ni publicación.
 - Repo profesional, CI, instalador, release reproducible y SBOM.
 - Matriz ENS/ISO 27001, gap analysis y evidencias.
 - Licencia Pro firmada por servidor y consumo online en curso.

@@ -399,3 +399,30 @@ red, manifiesto/hash, verificacion y restauracion al perfil nuevo. Free
 basico a USB; Pro completo con cifrado y red. Sin promesas de contrasenas,
 certificados ni OneDrive solo-nube. Fallo de backup bloquea borrado sin
 confirmacion explicita.
+
+
+## Integración v5.2 — licencias Pro coherentes (2026-12-24, sin servicio activo)
+
+- Contrato único en CloudApi, Builder y WinPE: planes `free` /
+  `pro-tech` / `pro-msp`, modos `workshop`/`supplier`/`enduser`, features
+  `usb-workshop`, `usb-supplier`, `usb-enduser`, `winget-catalog`,
+  `white-label`, `domain`, `custom-apps`, `desktop-files`,
+  `backup-basic`, `backup-pro`, `oem-drivers`, `offline-preissue`
+  (+ `multi-client-profiles` en MSP). Free = taller básico local, 10
+  despliegues por USB/perfil firmado, sin entitlement USB.
+- Dos entitlements ES256 de 72 h con `jti` registrado/revocable:
+  `scope=builder` ligado al equipo (DPAPI; la clave no se guarda) y
+  `scope=usb` ligado a `profileHash` (SHA256 de los bytes exactos de
+  `usb-profile.json`, única fuente) + `usbIdHash` + modo. El USB no puede
+  refrescarse a Builder ni preemitir; reserve acepta USB (WinPE) o
+  Builder, preissue solo Builder en supplier/enduser (≤72 h, tope por
+  plan), taller offline solo gracia firmada (máx. 3 en 72 h).
+- **El servicio no está desplegado**: endpoint/clave placeholder, sin
+  cuentas abiertas, sin gasto y sin publicación. Con placeholder o sin
+  red el Builder bloquea crear USB Pro comercial; LAB sigue separado y
+  marcado, fuera del kit. Precios siguen siendo hipótesis en validación
+  (Pro técnico 199 €/año, rango 149–249; Pro MSP 499 €/año o paquetes),
+  no una oferta activa.
+- Kit: `~/workspace/ZeroDeploy-Kit-USB-v5.2.zip` (sin Datto, PDB, clave
+  privada, lab-mode ni entitlement/tokens reales). Pendiente de Teo:
+  aprobar proveedor/cuentas/clave real y validar en laboratorio Windows.

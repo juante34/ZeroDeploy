@@ -2,7 +2,7 @@ stages: [test, build, release]
 secret-scan:
   stage: test
   image: python:3.12
-  script: [python scripts/scan-secrets.py, python Tests/Test-AuditV51Static.py]
+  script: [python scripts/scan-secrets.py, python Tests/Test-AuditV51Static.py, python Tests/Test-AdkPrerequisitesStatic.py, python Tests/Test-BuilderStartupRegression.py]
 cloudapi-test:
   stage: test
   image: node:22

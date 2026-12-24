@@ -11,30 +11,38 @@
   nada (su edición es solo una foto informativa).
 - El gating es **por features y límites del entitlement**
   (`white-label`, `domain`, `custom-apps`, `desktop-files`,
-  `backup-pro`, `usb-supplier`, `usb-enduser`; límites
-  `maxProfiles`, `maxInstallationsPerUsb`, `allowedUsbModes`).
+  `backup-pro`, `usb-supplier`, `usb-enduser`, `oem-drivers`,
+  `offline-preissue`; modos `workshop`/`supplier`/`enduser`; límites
+  `maxProfiles`, `maxInstallationsPerUsb`, `maxPreissueBatch`,
+  `allowedUsbModes`). Mismos tokens que `CloudApi/src/plans.js` y WinPE.
 - La **clave de licencia no se guarda**. Solo se conserva el
   entitlement, protegido con **DPAPI CurrentUser** en
   `%LocalAppData%\ZeroDeploy\Builder\entitlement.dpapi`.
 - `deviceIdHash = SHA256(salt app + MachineGuid + SID usuario)`. Solo
   viaja el hash; nunca MachineGuid, SID ni series en claro.
-- Al crear un USB Pro viajan en `usb-profile.json` los **claims
-  necesarios** (plan, features usadas, límites, caducidad, `jti`,
-  `kid`, `deviceBindingHash`) firmados aparte
-  (`entitlementSignature`), más la **reserva** para WinPE/servidor
-  (`profileHash`, `usbIdHash`, modo, límite, caducidad;
-  `reservationSignature`). **Nunca viaja el entitlement JWT** (es
-  Bearer de refresco) ni la clave. El canónico v2 no cambia: el WinPE
-  actual sigue verificando igual e ignora los campos nuevos.
+- Al crear un USB Pro comercial, tras firmar el perfil el Builder pide
+  el **entitlement USB** (`scope=usb`, 72 h) ligado a `profileHash`
+  (SHA256 de los bytes exactos de `usb-profile.json`, única fuente) +
+  `usbIdHash` (fórmula única `zerodeploy-usb-id-v1:serial:<serie
+  normalizada>`, igual que WinPE) + modo, y preemite tokens offline en
+  supplier/enduser (límite del USB con tope del plan, ≤72 h). Viajan
+  `entitlement.jwt` y `offline-deployment-tokens.json`, cubiertos por el
+  manifiesto firmado. **Nunca viaja el entitlement Builder ni la clave.**
+  Con API placeholder, sin red o pendrive sin serie, crear USB Pro
+  comercial se bloquea sin tocar el pendrive. LAB no llama a la API.
 
 ## Contrato API
 
 ```
 POST /v1/licenses/activate  { licenseKey, deviceIdHash, builderVersion }
-POST /v1/licenses/refresh   Authorization: Bearer <entitlement>
-                             { deviceIdHash }
+POST /v1/licenses/refresh   (Bearer Builder) { deviceIdHash }
+POST /v1/licenses/usb-entitlement (Bearer Builder)
+  { profileHash, usbIdHash, mode, features, maxInstallations }
+POST /v1/deployments/preissue (Bearer Builder + Idempotency-Key)
+  { count, profileHash, usbIdHash, mode, expiresInHours, usbEntitlementJti }
 → entitlement JWT: header { alg:"ES256", typ:"zd-entitlement", kid }
-  payload { plan, features[], limits{}, deviceBinding, iat, exp (72 h), jti?, sub? }
+  payload { scope: builder|usb, plan, features[], modes[], limits{},
+            deviceBinding, iat, exp (72 h), jti, sub }
   (respuesta { "entitlement": "..." } o el JWT en texto plano)
 ```
 

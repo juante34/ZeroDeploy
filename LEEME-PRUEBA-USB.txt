@@ -1,4 +1,25 @@
-﻿ZeroDeploy - Kit de prueba USB v5.1 (auditoría de seguridad y particionado)
+﻿ZeroDeploy - Kit de prueba USB v5.2 (licencias Pro coherentes, servicio NO activo)
+
+NOVEDADES v5.2 (integración de licencias; ver Operations/AUDITORIA_V5.md)
+- Contrato único Free / Pro Tech / Pro MSP en API, Builder y WinPE:
+  modos workshop/supplier/enduser y features usb-workshop, usb-supplier,
+  usb-enduser, winget-catalog, white-label, domain, custom-apps,
+  desktop-files, backup-basic/pro, oem-drivers, offline-preissue.
+- Pro comercial: el Builder (entitlement scope=builder, DPAPI, la clave
+  no se guarda) pide al crear el USB un entitlement USB (scope=usb, 72 h)
+  ligado a profileHash (SHA256 de los bytes exactos de usb-profile.json)
+  + usbIdHash del pendrive + modo, y preemite tokens offline en
+  supplier/enduser. Viajan entitlement.jwt y
+  offline-deployment-tokens.json, cubiertos por el manifiesto firmado;
+  WinPE verifica firma ES256 y reserva online, usa token preemitido o,
+  solo en taller, la gracia firmada (máx. 3 en 72 h).
+- IMPORTANTE: el servicio de licencias NO está desplegado ni activo
+  (endpoint y clave pública placeholder). Con placeholder o sin red, el
+  Builder bloquea crear un USB Pro comercial con mensaje claro y no toca
+  el pendrive. Free sigue local (taller, 10 despliegues). LAB es interno,
+  marcado, no llama a la API y no va en este kit.
+- Precios hipótesis en validación, no cerrados ni oferta activa:
+  Pro técnico 199 EUR/año (rango 149-249), Pro MSP 499 EUR/año o paquetes.
 
 NOVEDADES v5.1 (auditoría mientras cenabas, ver Operations/AUDITORIA_V5.md)
 - Con varios discos internos WinPE ya NO elige el más grande: en taller
@@ -154,11 +175,13 @@ PLAN FREE / PRO (USB PRIMERO)
   instaladores ni archivos de escritorio personalizados, sin marca blanca
   y sin catálogo de drivers OEM. Solo apps predefinidas del catálogo
   Winget, elegibles en WinPE, y drivers incluidos en Windows/la imagen.
-- Pro de laboratorio: botón «Activar Pro de prueba local» en la barra
-  lateral del Builder. Desbloquea dominio, scripts/instaladores, escritorio,
-  marca blanca y USB de proveedor/usuario final con límite de instalaciones
-  y/o fecha. Es solo laboratorio local: no hay pagos ni activación real
-  todavía, y el perfil firmado lo marca como Pro de laboratorio.
+- Pro comercial (pro-tech/pro-msp): solo con licencia activada y
+  entitlement firmado por servidor; no hay botón de autoactivación.
+  Desbloquea dominio, scripts/instaladores, escritorio, marca blanca y
+  USB proveedor/usuario con reserva online o tokens preemitidos.
+  LAB interno va separado, marcado y fuera de este kit; no es comercial.
+  El servicio aún no está activo, así que Pro comercial queda bloqueado
+  hasta que Teo apruebe cuenta Cloudflare, dominio y claves reales.
 - Datto/RMM queda como fase 2 separada, fuera de la herramienta USB; el
   flujo principal y único de este kit es USB.
 - El perfil firmado ahora es v2 e incluye plan y catálogo permitido: WinPE

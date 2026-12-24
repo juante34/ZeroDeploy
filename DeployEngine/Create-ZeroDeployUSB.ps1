@@ -11,6 +11,8 @@
 [CmdletBinding()]
 param(
     [string]$PackPath = "",
+    # Vacio = autodetectar Media WinPE (registro/entorno/rutas conocidas).
+    [string]$AdkMediaRoot = "",
     [int]$UsbDiskNumber = -1,
     [string]$ExpectedDiskSerial = "",
     [long]$ExpectedDiskSizeBytes = 0,
@@ -110,13 +112,59 @@ if ($usbEdition -eq "pro-lab") {
     Write-Warning "Perfil pro-lab: solo desplegara en una build WinPE de laboratorio marcada; no es valido como Pro comercial."
 }
 
-$adkMediaRoot = "C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Windows Preinstallation Environment\amd64\Media"
+function Resolve-ZeroDeployAdkMediaRoot {
+    param([string]$RequestedRoot)
+    $candidates = @()
+    if ($RequestedRoot) { $candidates += $RequestedRoot }
+    if ($env:WinPERoot) { $candidates += (Join-Path $env:WinPERoot "amd64\Media") }
+    if ($env:DandIRoot) {
+        $candidates += (Join-Path (Split-Path -Parent $env:DandIRoot) "Windows Preinstallation Environment\amd64\Media")
+    }
+    foreach ($regPath in @(
+        "HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots")) {
+        try {
+            $kitsRoot = (Get-ItemProperty -Path $regPath -Name KitsRoot10 -ErrorAction Stop).KitsRoot10
+            if ($kitsRoot) {
+                $candidates += (Join-Path $kitsRoot "Assessment and Deployment Kit\Windows Preinstallation Environment\amd64\Media")
+            }
+        } catch { }
+    }
+    foreach ($uninstallRoot in @(
+        "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
+        try {
+            Get-ChildItem $uninstallRoot -ErrorAction Stop | ForEach-Object {
+                $props = Get-ItemProperty $_.PsPath -ErrorAction SilentlyContinue
+                if ($props.DisplayName -match "Assessment and Deployment Kit|Windows PE.*Add-on" -and $props.InstallLocation) {
+                    $loc = ([string]$props.InstallLocation).TrimEnd('\')
+                    if ($loc -match "Assessment and Deployment Kit$") {
+                        $candidates += (Join-Path $loc "Windows Preinstallation Environment\amd64\Media")
+                    } else {
+                        $candidates += (Join-Path $loc "Assessment and Deployment Kit\Windows Preinstallation Environment\amd64\Media")
+                    }
+                }
+            }
+        } catch { }
+    }
+    foreach ($pf in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, "C:\Program Files (x86)", "C:\Program Files")) {
+        if ($pf) { $candidates += (Join-Path $pf "Windows Kits\10\Assessment and Deployment Kit\Windows Preinstallation Environment\amd64\Media") }
+    }
+    foreach ($candidate in ($candidates | Select-Object -Unique)) {
+        # bootmgfw.efi/BCD plantilla son opcionales en ADK 26100: basta
+        # bootx64.efi + boot.sdi; el BCD se crea si falta.
+        if ((Test-Path (Join-Path $candidate "EFI\Boot\bootx64.efi")) -and
+            (Test-Path (Join-Path $candidate "Boot\boot.sdi"))) {
+            return $candidate
+        }
+    }
+    throw "No se encontro la carpeta Media completa del complemento WinPE (EFI\Boot\bootx64.efi y Boot\boot.sdi). Raices evaluadas: $($candidates -join '; '). Instala o repara el complemento desde el Builder; no hace falta desinstalar ni usar la ruta por defecto."
+}
+$adkMediaRoot = Resolve-ZeroDeployAdkMediaRoot -RequestedRoot $AdkMediaRoot
+Write-Host "Media WinPE detectada en: $adkMediaRoot"
 $adkBootx64 = Join-Path $adkMediaRoot "EFI\Boot\bootx64.efi"
 $adkBootmgfw = Join-Path $adkMediaRoot "EFI\Microsoft\Boot\bootmgfw.efi"
 $adkBcd = Join-Path $adkMediaRoot "EFI\Microsoft\Boot\BCD"
-if (-not (Test-Path $adkBootx64)) {
-    throw "No se encuentran los archivos de arranque UEFI del Windows ADK en '$adkMediaRoot'."
-}
 
 # 1. Listar discos USB disponibles
 $usbDisks = @(Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.OperationalStatus -eq 'Online' })
@@ -170,7 +218,7 @@ if ($packBytes -and $packBytes -gt $dataCapacity) {
     throw "El pack ocupa $([math]::Round($packBytes/1GB,1)) GB y no cabe en la particion de datos del pendrive ($([math]::Round($dataCapacity/1GB,1)) GB). Usa un pendrive mayor o quita instaladores/drivers en cache."
 }
 if (-not (Test-Path $adkBcd)) {
-    throw "No se encuentra el BCD plantilla del ADK en '$adkMediaRoot'. Reinstala el complemento WinPE."
+    Write-Host "Sin BCD plantilla en la Media del ADK: se creara un BCD nuevo al preparar el USB."
 }
 
 if (-not $Force) {
@@ -265,7 +313,17 @@ if (-not (Test-Path $bcdPath)) {
     if (Test-Path $adkBcd) {
         Copy-Item -Path $adkBcd -Destination $bcdPath -Force
     } else {
-        throw "No se encontro BCD de plantilla en el ADK ni en el USB."
+        & bcdedit.exe /createstore $bcdPath | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $bcdPath)) {
+            throw "No se pudo crear el BCD del USB con bcdedit."
+        }
+        & bcdedit.exe /store $bcdPath /create "{bootmgr}" /d "Windows Boot Manager" | Out-Null
+        & bcdedit.exe /store $bcdPath /create "{ramdiskoptions}" /d "Ramdisk options" | Out-Null
+        $defaultEntry = (& bcdedit.exe /store $bcdPath /create /d "ZeroDeploy WinPE" /application osloader | Out-String)
+        if ($defaultEntry -match "\{[0-9a-fA-F-]{36}\}") {
+            & bcdedit.exe /store $bcdPath /default $Matches[0] | Out-Null
+            & bcdedit.exe /store $bcdPath /displayorder $Matches[0] | Out-Null
+        }
     }
 }
 
